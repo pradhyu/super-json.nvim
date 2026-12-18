@@ -55,6 +55,7 @@ local TOPICS = {
       "",
       "LAYOUT & EXPORT",
       "  gp / gh / gH              Pin column / hide column / unhide all columns",
+      "  gr / gz                   Toggle rainbow column colors / alternating row backgrounds",
       "  ym                        Yank visible rows as Markdown table",
       "  X                         Export filtered dataset via DuckDB COPY TO (.csv/.parquet/.json)",
       "  ? / q                     Toggle this help / close Table View",

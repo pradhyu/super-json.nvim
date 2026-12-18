@@ -10,6 +10,8 @@ local help_ui = require("super_json.ui.help")
 
 local M = {}
 
+local NS_SQL_TBL = vim.api.nvim_create_namespace("super_json_sql_table")
+
 local history = { "SELECT * FROM flat_data LIMIT 50" }
 local history_idx = 1
 
@@ -91,28 +93,84 @@ local function format_ascii_table(rows)
   local sep_parts, hdr_parts = {}, {}
   for _, c in ipairs(col_names) do
     sep_parts[#sep_parts + 1] = string.rep("─", widths[c])
-    hdr_parts[#hdr_parts + 1] = pad(c, widths[c])
+    hdr_parts[#hdr_parts + 1] = " " .. pad(c, widths[c]) .. " "
+  end
+
+  local analytics = config.options.analytics or {}
+  local rainbow_cols = analytics.rainbow_columns == true
+  local zebra_rows = analytics.zebra_rows ~= false
+  local zebra_cols = analytics.zebra_columns ~= false
+
+  local palette_len = 8
+  local ok_tv, tv = pcall(require, "super_json.ui.table_view")
+  if ok_tv and tv.setup_highlights then
+    tv.setup_highlights()
+    local pal = tv.get_rainbow_palette and tv.get_rainbow_palette() or nil
+    if pal and #pal > 0 then
+      palette_len = #pal
+    end
   end
 
   local lines = {
     "┌─" .. table.concat(sep_parts, "─┬─") .. "─┐",
-    "│ " .. table.concat(hdr_parts, " │ ") .. " │",
+    "│" .. table.concat(hdr_parts, "│") .. "│",
     "├─" .. table.concat(sep_parts, "─┼─") .. "─┤",
   }
+  local hls = {
+    { 0, 0, #lines[1], "SuperJsonTblBorder", 20 },
+    { 1, 0, #lines[2], "SuperJsonTblHeader", 20 },
+    { 2, 0, #lines[3], "SuperJsonTblBorder", 20 },
+  }
+  if rainbow_cols then
+    local bpos = #"│"
+    for cidx, cell_str in ipairs(hdr_parts) do
+      local r_idx_hl = ((cidx - 1) % palette_len) + 1
+      hls[#hls + 1] = { 1, bpos, bpos + #cell_str, "SuperJsonTblHeaderRainbow" .. r_idx_hl, 40 }
+      bpos = bpos + #cell_str + #"│"
+    end
+  end
+
   for r = 1, max_rows do
     local parts = {}
-    for _, c in ipairs(col_names) do
+    local is_null = {}
+    for cidx, c in ipairs(col_names) do
       local v = rows[r][c]
-      local s = (v == nil or v == vim.NIL) and "NULL" or tostring(v):gsub("[\r\n]+", " ")
-      parts[#parts + 1] = pad(s, widths[c])
+      local nil_val = (v == nil or v == vim.NIL)
+      is_null[cidx] = nil_val
+      local s = nil_val and "NULL" or tostring(v):gsub("[\r\n]+", " ")
+      parts[#parts + 1] = " " .. pad(s, widths[c]) .. " "
     end
-    lines[#lines + 1] = "│ " .. table.concat(parts, " │ ") .. " │"
+    local line_idx = #lines
+    local line_str = "│" .. table.concat(parts, "│") .. "│"
+    lines[#lines + 1] = line_str
+
+    local is_alt_row = zebra_rows and (r % 2 == 0)
+    if is_alt_row then
+      hls[#hls + 1] = { line_idx, 0, #line_str, "SuperJsonTblRowAlt", 30 }
+    end
+
+    local bpos = #"│"
+    for cidx, cell_str in ipairs(parts) do
+      if zebra_cols and (cidx % 2 == 1) then
+        local col_bg_hl = is_alt_row and "SuperJsonTblRowAltColOdd" or "SuperJsonTblColOdd"
+        hls[#hls + 1] = { line_idx, bpos, bpos + #cell_str, col_bg_hl, 40 }
+      end
+      if is_null[cidx] then
+        hls[#hls + 1] = { line_idx, bpos, bpos + #cell_str, "SuperJsonTblNull", 80 }
+      elseif rainbow_cols then
+        local r_idx_hl = ((cidx - 1) % palette_len) + 1
+        hls[#hls + 1] = { line_idx, bpos, bpos + #cell_str, "SuperJsonTblRainbow" .. r_idx_hl, 80 }
+      end
+      bpos = bpos + #cell_str + #"│"
+    end
   end
+  local bot_idx = #lines
   lines[#lines + 1] = "└─" .. table.concat(sep_parts, "─┴─") .. "─┘"
+  hls[#hls + 1] = { bot_idx, 0, #lines[#lines], "SuperJsonTblBorder", 20 }
   if #rows > max_rows then
     lines[#lines + 1] = string.format("... (%d more rows — press <C-o> to open in virtualized 2D table view)", #rows - max_rows)
   end
-  return table.concat(lines, "\n")
+  return table.concat(lines, "\n"), hls
 end
 
 local function render_output(rows, err, elapsed_ms)
@@ -120,6 +178,7 @@ local function render_output(rows, err, elapsed_ms)
     return
   end
   local text
+  local hls = nil
   local ft = "text"
   if err then
     text = "DuckDB SQL Error:\n\n" .. err
@@ -129,7 +188,7 @@ local function render_output(rows, err, elapsed_ms)
       text = formatter.encode_lua(formatter.as_array(state.last_rows, #state.last_rows), { indent = 2 })
       ft = "json"
     else
-      text = format_ascii_table(state.last_rows)
+      text, hls = format_ascii_table(state.last_rows)
     end
     state.last_output = text
   end
@@ -138,6 +197,17 @@ local function render_output(rows, err, elapsed_ms)
   vim.api.nvim_buf_set_lines(state.out_buf, 0, -1, false, vim.split(text, "\n", { plain = true }))
   vim.bo[state.out_buf].modifiable = false
   vim.bo[state.out_buf].filetype = ft
+
+  vim.api.nvim_buf_clear_namespace(state.out_buf, NS_SQL_TBL, 0, -1)
+  if hls then
+    for _, h in ipairs(hls) do
+      pcall(vim.api.nvim_buf_set_extmark, state.out_buf, NS_SQL_TBL, h[1], h[2], {
+        end_col = h[3],
+        hl_group = h[4],
+        priority = h[5] or 50,
+      })
+    end
+  end
 
   if state.out_win and vim.api.nvim_win_is_valid(state.out_win) then
     local badge = err and " ⚠ Error "

@@ -159,8 +159,8 @@ super-json.nvim/
    * Maintains a drill-down `view_stack`: pressing `u` or `<CR>` on a `LIST` column runs `UNNEST(col)` into a child view; `<BS>` pops back up the stack.
    * Builds safe SQL for multi-column AutoFilters (`IN`, `=`, `!=`, `>`, `>=`, `<`, `<=`, `ILIKE`, `regexp_matches`, `IS NULL`), global cross-column grep, sorting, per-column stats (`COUNT`, `DISTINCT`, `NULL%`, `SUM`, `AVG`, `MEDIAN`, `MIN`, `MAX`), `GROUP BY` frequencies, native `SUMMARIZE`, and `COPY TO` (`.csv`, `.parquet`, `.json`).
 4. **CSV-Style 2D Virtual Tabular Viewport (`ui/table_view.lua`)**:
-   * Windowed DuckDB pagination (`LIMIT/OFFSET`), sticky frozen column headers with DuckDB type tags, sort/filter/pin badges, alternating column tints, active row crosshair, highlighted active cell, right-aligned numbers, and live footer summary bar.
-   * One-key filters (`f` AutoFilter, `fv` `==`, `fx` `!=`, `/` search, `F` / `<C-f>` clear), sort (`s`/`S`), pin/hide/jump (`gp`/`gh`/`gH`/`gc`), nested drill-down (`<CR>`/`u`/`<BS>`/`K`/`d`/`D`/`R`), analytics (`gv` frequencies, `gs` `SUMMARIZE`, `gq` SQL playground), and export (`yc`/`ym`/`yj`/`X`).
+   * Windowed DuckDB pagination (`LIMIT/OFFSET`), sticky frozen column headers with DuckDB type tags, sort/filter/pin badges, alternating row backgrounds (`zebra_rows`, live toggle `gz`), alternating column tints (`zebra_columns`), optional per-column rainbow palette (`rainbow_columns`, live toggle `gr`, customizable `rainbow_palette`), active row crosshair, highlighted active cell, right-aligned numbers, and live footer summary bar.
+   * One-key filters (`f` AutoFilter, `fv` `==`, `fx` `!=`, `/` search, `F` / `<C-f>` clear), sort (`s`/`S`), pin/hide/jump (`gp`/`gh`/`gH`/`gc`), visual toggles (`gr` rainbow columns, `gz` alternating rows), nested drill-down (`<CR>`/`u`/`<BS>`/`K`/`d`/`D`/`R`), analytics (`gv` frequencies, `gs` `SUMMARIZE`, `gq` SQL playground), and export (`yc`/`ym`/`yj`/`X`).
 5. **Analytics Modals & Live DuckDB SQL Playground (`ui/analytics_modals.lua`, `ui/sql_playground.lua`)**:
    * Floating Excel-style AutoFilter checklist + condition input, Value Frequency histogram (`<CR>` to filter grid), full `SUMMARIZE` dataset profile grid, and vertical Record/JSON card.
    * 2-pane floating DuckDB SQL Playground against `raw_data` and `flat_data` with live Table (`<C-t>`) vs JSON (`<C-j>`) preview, query history, `<C-o>` to promote query results into the interactive 2D Table View, and `<C-w>` to export via `COPY TO`.
@@ -207,6 +207,9 @@ super-json.nvim/
     hive_partitioning = true,
     show_footer_stats = true,
     zebra_columns = true,
+    zebra_rows = true, -- alternating row background shading (toggle live with `gz`)
+    rainbow_columns = false, -- distinct rainbow color per column (toggle live with `gr`)
+    rainbow_palette = nil, -- optional custom hex color list for rainbow columns
     sql_debounce_ms = 180,
   },
 }

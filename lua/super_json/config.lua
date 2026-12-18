@@ -37,6 +37,9 @@ M.defaults = {
     hive_partitioning = true,
     show_footer_stats = true,
     zebra_columns = true,
+    zebra_rows = true, -- alternating row background shading (toggle live with `gz`)
+    rainbow_columns = false, -- distinct rainbow color per column (toggle live with `gr`)
+    rainbow_palette = nil, -- optional custom list of hex colors e.g. { "#7aa2f7", "#9ece6a", ... }
     sql_debounce_ms = 180,
   },
 }

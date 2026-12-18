@@ -13,23 +13,80 @@ local help_ui = require("super_json.ui.help")
 local M = {}
 
 local NS = vim.api.nvim_create_namespace("super_json_table_view")
+local HL_AUG = vim.api.nvim_create_augroup("SuperJsonTableHighlights", { clear = true })
 local active_sessions = {} -- view_buf -> table_state
 
+local DEFAULT_RAINBOW_DARK = {
+  "#7aa2f7", -- sky blue
+  "#9ece6a", -- emerald green
+  "#e0af68", -- amber gold
+  "#bb9af7", -- lavender purple
+  "#2ac3de", -- cyan teal
+  "#f7768e", -- coral rose
+  "#ff9e64", -- tangerine orange
+  "#73daca", -- mint aqua
+}
+
+local DEFAULT_RAINBOW_LIGHT = {
+  "#1d4ed8", -- royal blue
+  "#15803d", -- forest green
+  "#b45309", -- warm amber
+  "#7e22ce", -- deep violet
+  "#0e7490", -- deep cyan
+  "#be123c", -- crimson
+  "#c2410c", -- burnt orange
+  "#0f766e", -- teal
+}
+
+function M.get_rainbow_palette()
+  local custom = config.options.analytics and config.options.analytics.rainbow_palette
+  if type(custom) == "table" and #custom > 0 then
+    return custom, true
+  end
+  if vim.o.background == "light" then
+    return DEFAULT_RAINBOW_LIGHT, false
+  end
+  return DEFAULT_RAINBOW_DARK, false
+end
+
 local function setup_highlights()
-  vim.api.nvim_set_hl(0, "SuperJsonTblBanner", { bg = "#1e293b", fg = "#f8fafc", bold = true, default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblHeader", { bg = "#1f2937", fg = "#7aa2f7", bold = true, default = true })
+  local is_light = vim.o.background == "light"
+  local hdr_bg = is_light and "#e2e8f0" or "#1f2937"
+  vim.api.nvim_set_hl(0, "SuperJsonTblBanner", { bg = is_light and "#cbd5e1" or "#1e293b", fg = is_light and "#0f172a" or "#f8fafc", bold = true, default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblHeader", { bg = hdr_bg, fg = is_light and "#1d4ed8" or "#7aa2f7", bold = true, default = true })
   vim.api.nvim_set_hl(0, "SuperJsonTblHeaderActive", { bg = "#2563eb", fg = "#ffffff", bold = true, default = true })
   vim.api.nvim_set_hl(0, "SuperJsonTblHeaderFiltered", { bg = "#065f46", fg = "#6ee7b7", bold = true, default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblColOdd", { bg = "#1c2030", default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblCursorRow", { bg = "#283046", default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblColOdd", { bg = is_light and "#f1f5f9" or "#1c2030", default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblRowAlt", { bg = is_light and "#edf2f7" or "#22283a", default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblRowAltColOdd", { bg = is_light and "#e2e8f0" or "#262d42", default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblCursorRow", { bg = is_light and "#dbeafe" or "#283046", default = true })
   vim.api.nvim_set_hl(0, "SuperJsonTblCursorCell", { bg = "#e0af68", fg = "#15161e", bold = true, default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblNum", { fg = "#ff9e64", default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblBool", { fg = "#bb9af7", bold = true, default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblNull", { fg = "#565f89", italic = true, default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblNested", { fg = "#2ac3de", default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblFooter", { bg = "#16161e", fg = "#7dcfff", bold = true, default = true })
-  vim.api.nvim_set_hl(0, "SuperJsonTblBorder", { fg = "#3b4261", default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblNum", { fg = is_light and "#c2410c" or "#ff9e64", default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblBool", { fg = is_light and "#7e22ce" or "#bb9af7", bold = true, default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblNull", { fg = is_light and "#64748b" or "#565f89", italic = true, default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblNested", { fg = is_light and "#0e7490" or "#2ac3de", default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblFooter", { bg = is_light and "#e2e8f0" or "#16161e", fg = is_light and "#0369a1" or "#7dcfff", bold = true, default = true })
+  vim.api.nvim_set_hl(0, "SuperJsonTblBorder", { fg = is_light and "#94a3b8" or "#3b4261", default = true })
+
+  local palette, is_custom = M.get_rainbow_palette()
+  for idx, color in ipairs(palette) do
+    local fg_spec = { fg = color }
+    local hdr_spec = { bg = hdr_bg, fg = color, bold = true }
+    if not is_custom then
+      fg_spec.default = true
+      hdr_spec.default = true
+    end
+    vim.api.nvim_set_hl(0, "SuperJsonTblRainbow" .. idx, fg_spec)
+    vim.api.nvim_set_hl(0, "SuperJsonTblHeaderRainbow" .. idx, hdr_spec)
+  end
 end
+
+M.setup_highlights = setup_highlights
+
+vim.api.nvim_create_autocmd("ColorScheme", {
+  group = HL_AUG,
+  callback = setup_highlights,
+})
 
 local function format_cell(val, col_meta)
   if val == nil or val == vim.NIL then
@@ -225,8 +282,23 @@ local function render_grid(st)
     root_badge = root_badge .. " › " .. st.view_stack[#st.view_stack].label
   end
 
+  local rainbow_cols = st.rainbow_columns
+  if rainbow_cols == nil then
+    rainbow_cols = (config.options.analytics and config.options.analytics.rainbow_columns == true) or false
+  end
+  local zebra_rows = st.zebra_rows
+  if zebra_rows == nil then
+    zebra_rows = not (config.options.analytics and config.options.analytics.zebra_rows == false)
+  end
+  local zebra_cols = st.zebra_columns
+  if zebra_cols == nil then
+    zebra_cols = not (config.options.analytics and config.options.analytics.zebra_columns == false)
+  end
+  local palette = M.get_rainbow_palette()
+  local palette_len = math.max(1, #palette)
+
   local banner = string.format(
-    " 󰆼 DuckDB │ %s (%s) │ Rows: %d / %d │ Cols: %d │ depth=%d%s%s │ %.1fms ",
+    " 󰆼 DuckDB │ %s (%s) │ Rows: %d / %d │ Cols: %d │ depth=%d%s%s%s │ %.1fms ",
     st.label,
     root_badge,
     st.filtered_rows or 0,
@@ -235,6 +307,7 @@ local function render_grid(st)
     st.flatten_depth,
     filter_cnt > 0 and string.format(" │ 󰈲 %d Filter%s", filter_cnt, filter_cnt == 1 and "" or "s") or "",
     (st.grep and st.grep ~= "") and (' │  "' .. st.grep .. '"') or "",
+    rainbow_cols and " │ 🌈" or "",
     st.last_ms or 0
   )
 
@@ -277,13 +350,13 @@ local function render_grid(st)
   }
 
   local hls = {
-    { 0, 0, #lines[1], "SuperJsonTblBanner" },
-    { 1, 0, #lines[2], "SuperJsonTblBorder" },
-    { 2, 0, #lines[3], "SuperJsonTblHeader" },
-    { 3, 0, #lines[4], "SuperJsonTblBorder" },
+    { 0, 0, #lines[1], "SuperJsonTblBanner", 20 },
+    { 1, 0, #lines[2], "SuperJsonTblBorder", 20 },
+    { 2, 0, #lines[3], "SuperJsonTblHeader", 20 },
+    { 3, 0, #lines[4], "SuperJsonTblBorder", 20 },
   }
 
-  -- Highlight header cells (active / filtered) and record exact 1-indexed display column click spans
+  -- Highlight header cells (rainbow / active / filtered) and record exact 1-indexed display column click spans
   st.col_click_spans = {}
   do
     local byte_pos = #"│" + #hdr_cells[1] + #"│"
@@ -299,16 +372,18 @@ local function render_grid(st)
         end_col = disp_col + disp_w - 1,
       }
       if hs.cidx == st.cur_col then
-        hls[#hls + 1] = { 2, byte_pos, byte_pos + len, "SuperJsonTblHeaderActive" }
+        hls[#hls + 1] = { 2, byte_pos, byte_pos + len, "SuperJsonTblHeaderActive", 70 }
       elseif st.filters[hs.col.name] then
-        hls[#hls + 1] = { 2, byte_pos, byte_pos + len, "SuperJsonTblHeaderFiltered" }
+        hls[#hls + 1] = { 2, byte_pos, byte_pos + len, "SuperJsonTblHeaderFiltered", 60 }
+      elseif rainbow_cols then
+        local r_idx_hl = ((hs.cidx - 1) % palette_len) + 1
+        hls[#hls + 1] = { 2, byte_pos, byte_pos + len, "SuperJsonTblHeaderRainbow" .. r_idx_hl, 40 }
       end
       byte_pos = byte_pos + len + #"│"
       disp_col = disp_col + disp_w + 1
     end
   end
 
-  local zebra = not (config.options.analytics and config.options.analytics.zebra_columns == false)
   local rows = st.page_rows or {}
   if #rows == 0 then
     lines[#lines + 1] = "│  (No matching rows — press F or <C-f> to clear filters)"
@@ -316,6 +391,7 @@ local function render_grid(st)
     for r_idx, row in ipairs(rows) do
       local abs_row = (st.top_row - 1) + r_idx
       local is_cur_row = (abs_row == st.cur_row)
+      local is_alt_row = zebra_rows and (abs_row % 2 == 0)
       local row_cells = { " " .. pad_cell(tostring(abs_row), row_w, true) .. " " }
       local cell_meta = {}
       for pos, cidx in ipairs(vis) do
@@ -332,19 +408,29 @@ local function render_grid(st)
       lines[#lines + 1] = line_str
 
       if is_cur_row then
-        hls[#hls + 1] = { line_idx, 0, #line_str, "SuperJsonTblCursorRow" }
+        hls[#hls + 1] = { line_idx, 0, #line_str, "SuperJsonTblCursorRow", 50 }
+      elseif is_alt_row then
+        hls[#hls + 1] = { line_idx, 0, #line_str, "SuperJsonTblRowAlt", 30 }
       end
 
       local bpos = #"│" + #row_cells[1] + #"│"
       for pos, cm in ipairs(cell_meta) do
         if is_cur_row and cm.cidx == st.cur_col then
-          hls[#hls + 1] = { line_idx, bpos, bpos + cm.len, "SuperJsonTblCursorCell" }
+          hls[#hls + 1] = { line_idx, bpos, bpos + cm.len, "SuperJsonTblCursorCell", 100 }
         else
-          if zebra and (pos % 2 == 1) and not is_cur_row then
-            hls[#hls + 1] = { line_idx, bpos, bpos + cm.len, "SuperJsonTblColOdd" }
+          if zebra_cols and (pos % 2 == 1) and not is_cur_row then
+            local col_bg_hl = is_alt_row and "SuperJsonTblRowAltColOdd" or "SuperJsonTblColOdd"
+            hls[#hls + 1] = { line_idx, bpos, bpos + cm.len, col_bg_hl, 40 }
           end
-          if cm.type_hl then
-            hls[#hls + 1] = { line_idx, bpos, bpos + cm.len, cm.type_hl }
+          if rainbow_cols then
+            if cm.type_hl == "SuperJsonTblNull" then
+              hls[#hls + 1] = { line_idx, bpos, bpos + cm.len, "SuperJsonTblNull", 80 }
+            else
+              local r_idx_hl = ((cm.cidx - 1) % palette_len) + 1
+              hls[#hls + 1] = { line_idx, bpos, bpos + cm.len, "SuperJsonTblRainbow" .. r_idx_hl, 80 }
+            end
+          elseif cm.type_hl then
+            hls[#hls + 1] = { line_idx, bpos, bpos + cm.len, cm.type_hl, 80 }
           end
         end
         bpos = bpos + cm.len + #"│"
@@ -353,14 +439,14 @@ local function render_grid(st)
   end
 
   lines[#lines + 1] = "└" .. table.concat(bot_seg, "┴") .. "┘"
-  hls[#hls + 1] = { #lines - 1, 0, #lines[#lines], "SuperJsonTblBorder" }
+  hls[#hls + 1] = { #lines - 1, 0, #lines[#lines], "SuperJsonTblBorder", 20 }
 
   if not (config.options.analytics and config.options.analytics.show_footer_stats == false) then
     lines[#lines + 1] = format_footer(st)
-    hls[#hls + 1] = { #lines - 1, 0, #lines[#lines], "SuperJsonTblFooter" }
+    hls[#hls + 1] = { #lines - 1, 0, #lines[#lines], "SuperJsonTblFooter", 20 }
   end
 
-  lines[#lines + 1] = " Keys: hjkl nav │ f filter │ fv/fx ==/!= │ / grep │ s/S sort │ u UNNEST │ <CR> drill │ gv freq │ gs SUMMARIZE │ gq SQL │ X export │ ? help │ q quit"
+  lines[#lines + 1] = " Keys: hjkl nav │ f filter │ fv/fx ==/!= │ / grep │ s/S sort │ u UNNEST │ gr rainbow │ gz rows │ gv freq │ gs SUMMARIZE │ gq SQL │ X export │ ? help │ q quit"
 
   vim.bo[st.view_buf].modifiable = true
   vim.api.nvim_buf_set_lines(st.view_buf, 0, -1, false, lines)
@@ -368,7 +454,11 @@ local function render_grid(st)
 
   vim.api.nvim_buf_clear_namespace(st.view_buf, NS, 0, -1)
   for _, h in ipairs(hls) do
-    pcall(vim.api.nvim_buf_add_highlight, st.view_buf, NS, h[4], h[1], h[2], h[3])
+    pcall(vim.api.nvim_buf_set_extmark, st.view_buf, NS, h[1], h[2], {
+      end_col = h[3],
+      hl_group = h[4],
+      priority = h[5] or 50,
+    })
   end
 end
 
@@ -759,6 +849,14 @@ local function attach_keymaps(st)
     st.hidden_cols = {}
     render_grid(st)
   end, "Unhide all columns")
+
+  map("gr", function()
+    M.toggle_rainbow_columns(buf)
+  end, "Toggle rainbow column colors")
+
+  map("gz", function()
+    M.toggle_zebra_rows(buf)
+  end, "Toggle alternating row backgrounds")
 
   map("gc", function()
     local items = {}
@@ -1162,6 +1260,9 @@ local function create_table_buffer(session, meta, opts)
     page_rows = {},
     footer_stats = nil,
     last_ms = meta.elapsed_ms or 0,
+    rainbow_columns = (config.options.analytics and config.options.analytics.rainbow_columns == true) or false,
+    zebra_rows = not (config.options.analytics and config.options.analytics.zebra_rows == false),
+    zebra_columns = not (config.options.analytics and config.options.analytics.zebra_columns == false),
   }
 
   active_sessions[view_buf] = st
@@ -1285,6 +1386,30 @@ function M.profile_current(bufnr)
     end)
   end)
   return true
+end
+
+---Toggle rainbow column colors on the active Table View buffer.
+function M.toggle_rainbow_columns(view_buf)
+  local st = active_sessions[view_buf or vim.api.nvim_get_current_buf()]
+  if not st then
+    return nil
+  end
+  st.rainbow_columns = not st.rainbow_columns
+  render_grid(st)
+  vim.notify("super-json: Rainbow columns " .. (st.rainbow_columns and "ON" or "OFF"), vim.log.levels.INFO)
+  return st.rainbow_columns
+end
+
+---Toggle alternating row background shading on the active Table View buffer.
+function M.toggle_zebra_rows(view_buf)
+  local st = active_sessions[view_buf or vim.api.nvim_get_current_buf()]
+  if not st then
+    return nil
+  end
+  st.zebra_rows = not st.zebra_rows
+  render_grid(st)
+  vim.notify("super-json: Alternating row shading " .. (st.zebra_rows and "ON" or "OFF"), vim.log.levels.INFO)
+  return st.zebra_rows
 end
 
 ---Get the active Table View state for the current buffer (if any).

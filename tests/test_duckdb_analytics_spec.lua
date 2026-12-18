@@ -255,7 +255,70 @@ test("UI: table_view opens sample-api.json, renders grid + footer, and closes cl
   assert(body:find("alice.smith@example.com", 1, true), "grid renders flattened email cell")
   assert(body:find("COUNT: 2", 1, true), "footer renders live DuckDB stats")
 
+  -- Helper to collect extmark hl_groups on a given 0-indexed row
+  local ns = vim.api.nvim_get_namespaces()["super_json_table_view"]
+  local function row_hl_set(row0)
+    local marks = vim.api.nvim_buf_get_extmarks(buf, ns, { row0, 0 }, { row0, -1 }, { details = true })
+    local set = {}
+    for _, m in ipairs(marks) do
+      if m[4] and m[4].hl_group then
+        set[m[4].hl_group] = true
+      end
+    end
+    return set
+  end
+
+  -- Row 1 (line index 4) is cursor row; Row 2 (line index 5) is alternating row with zebra_rows=true by default
+  local row2_hls = row_hl_set(5)
+  assert(row2_hls["SuperJsonTblRowAlt"] == true, "alternating row 2 has SuperJsonTblRowAlt background by default")
+  assert(row2_hls["SuperJsonTblRainbow1"] == nil, "rainbow columns off by default")
+
+  -- Toggle rainbow columns ON live (gr / toggle_rainbow_columns)
+  assert_eq(table_ui.toggle_rainbow_columns(buf), true, "toggle_rainbow_columns turns rainbow mode ON")
+  local hdr_hls = row_hl_set(2)
+  local row2_rainbow_hls = row_hl_set(5)
+  assert(hdr_hls["SuperJsonTblHeaderRainbow2"] == true, "header gets rainbow column accent")
+  assert(row2_rainbow_hls["SuperJsonTblRainbow1"] == true, "col 1 gets SuperJsonTblRainbow1")
+  assert(row2_rainbow_hls["SuperJsonTblRainbow2"] == true, "col 2 gets SuperJsonTblRainbow2")
+  assert(row2_rainbow_hls["SuperJsonTblRowAlt"] == true, "alternating row bg composes with rainbow columns")
+
+  -- Toggle alternating row shading OFF live (gz / toggle_zebra_rows)
+  assert_eq(table_ui.toggle_zebra_rows(buf), false, "toggle_zebra_rows turns alternating row shading OFF")
+  local row2_no_zebra = row_hl_set(5)
+  assert(row2_no_zebra["SuperJsonTblRowAlt"] == nil, "SuperJsonTblRowAlt removed when zebra_rows disabled")
+  assert(row2_no_zebra["SuperJsonTblRainbow1"] == true, "rainbow columns remain active after toggling zebra_rows")
+
+  -- Restore & close
+  assert_eq(table_ui.toggle_zebra_rows(buf), true, "toggle_zebra_rows turns alternating row shading back ON")
+  assert_eq(table_ui.toggle_rainbow_columns(buf), false, "toggle_rainbow_columns turns rainbow mode back OFF")
+
   table_ui.close(buf)
+end)
+
+test("config: analytics supports rainbow_columns, zebra_rows, and custom rainbow_palette", function()
+  local cfg = require("super_json.config")
+  local table_ui = require("super_json.ui.table_view")
+  assert_eq(cfg.defaults.analytics.zebra_rows, true, "zebra_rows defaults to true")
+  assert_eq(cfg.defaults.analytics.rainbow_columns, false, "rainbow_columns defaults to false")
+
+  cfg.setup({
+    analytics = {
+      rainbow_columns = true,
+      zebra_rows = false,
+      rainbow_palette = { "#112233", "#445566", "#778899" },
+    },
+  })
+  assert_eq(cfg.options.analytics.rainbow_columns, true)
+  assert_eq(cfg.options.analytics.zebra_rows, false)
+  local pal, is_custom = table_ui.get_rainbow_palette()
+  assert_eq(is_custom, true)
+  assert_eq(#pal, 3)
+  table_ui.setup_highlights()
+  local hl1 = vim.api.nvim_get_hl(0, { name = "SuperJsonTblRainbow1", link = false })
+  assert_eq(hl1.fg, 0x112233, "custom rainbow_palette applies to SuperJsonTblRainbow1")
+
+  -- Restore default config
+  cfg.setup({})
 end)
 
 print(string.format("\nDuckDB Analytics Results: %d passed, %d failed", passed, failed))

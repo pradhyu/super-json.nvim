@@ -67,6 +67,10 @@ An all-in-one **JSON Workbench**, **DuckDB Analytics & CSV-Style Tabular Visuali
       union_by_name = true,
       include_filename = true,
       hive_partitioning = true,
+      zebra_columns = true,
+      zebra_rows = true, -- alternating row background shading (toggle live with `gz`)
+      rainbow_columns = false, -- distinct rainbow color per column (toggle live with `gr`)
+      -- rainbow_palette = { "#7aa2f7", "#9ece6a", "#e0af68", "#bb9af7", "#2ac3de", "#f7768e", "#ff9e64", "#73daca" },
     },
     tree = {
       position = "right", -- "left" | "right" | "float"
@@ -144,6 +148,7 @@ All default keymaps use the `<leader>j` prefix (configurable via `keymaps.prefix
 | `d` / `D` / `R` / `K` | Adjust `STRUCT` flatten depth / switch root array / inspect JSON card |
 | `gv` / `gs` / `gq` | Value frequency histogram / DuckDB `SUMMARIZE` profile / Live SQL Playground |
 | `gp` / `gh` / `gH` / `gc` | Pin column / hide column / unhide all / fuzzy jump to column |
+| `gr` / `gz` | Toggle rainbow column colors / alternating row background shading |
 | `ym` / `X` / `q` | Yank Markdown table / Export CSV, Parquet, or JSON / Close |
 
 ### Inside Tree Explorer
