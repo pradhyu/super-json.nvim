@@ -6,6 +6,12 @@ vim.g.loaded_super_json = true
 local SUBCOMMANDS = {
   "hub",
   "tree",
+  "table",
+  "dir",
+  "glob",
+  "profile",
+  "sql",
+  "export",
   "jq",
   "md",
   "md_live",
@@ -43,6 +49,16 @@ vim.api.nvim_create_user_command("SuperJson", function(cmd)
     sj.hub()
   elseif sub == "tree" then
     sj.tree()
+  elseif sub == "table" or sub == "csv" then
+    sj.table(rest ~= "" and rest or nil)
+  elseif sub == "dir" or sub == "glob" or sub == "folder" then
+    sj.dir(args[2], args[3])
+  elseif sub == "profile" or sub == "summarize" then
+    sj.profile()
+  elseif sub == "sql" or sub == "duckdb" then
+    sj.sql(rest ~= "" and rest or nil)
+  elseif sub == "export" or sub == "to_csv" then
+    sj.export(args[2] or "csv", args[3])
   elseif sub == "jq" then
     sj.jq(rest ~= "" and rest or nil)
   elseif sub == "md" or sub == "markdown" then
@@ -94,8 +110,11 @@ end, {
         return item:find("^" .. vim.pesc(arglead)) ~= nil
       end, SUBCOMMANDS)
     end
-    if parts[2] == "validate" or parts[2] == "schema" then
+    if parts[2] == "validate" or parts[2] == "schema" or parts[2] == "table" or parts[2] == "dir" or parts[2] == "glob" then
       return vim.fn.getcompletion(arglead, "file")
+    end
+    if parts[2] == "export" and #parts == 3 then
+      return { "csv", "parquet", "json" }
     end
     return {}
   end,

@@ -13,6 +13,11 @@ local jq_ui = require("super_json.ui.jq_playground")
 local md_ui = require("super_json.ui.md_preview")
 local inspector_ui = require("super_json.ui.inspector")
 local breadcrumb_ui = require("super_json.ui.breadcrumb")
+local table_ui = require("super_json.ui.table_view")
+local sql_ui = require("super_json.ui.sql_playground")
+local duckdb_engine = require("super_json.core.duckdb.engine")
+local duckdb_sources = require("super_json.core.duckdb.sources")
+local duckdb_views = require("super_json.core.duckdb.views")
 
 local M = {}
 
@@ -204,6 +209,121 @@ function M.breadcrumb_toggle()
   return breadcrumb_ui.toggle()
 end
 
+---Open current JSON/JSONL buffer (or optional file/root) in CSV-style DuckDB 2D Table View.
+function M.table(target)
+  if target and vim.trim(target) ~= "" then
+    local t = vim.trim(target)
+    if vim.fn.filereadable(vim.fn.expand(t)) == 1 or vim.fn.isdirectory(vim.fn.expand(t)) == 1 or t:find("[%*%?%[]") then
+      return table_ui.open_path_or_glob(t)
+    end
+    return table_ui.open_buffer(vim.api.nvim_get_current_buf(), t)
+  end
+  return table_ui.open_buffer(vim.api.nvim_get_current_buf())
+end
+
+---Load an entire directory (recursive JSON/JSONL/.gz) or glob pattern into DuckDB Table View.
+function M.dir(target, pattern)
+  if target and vim.trim(target) ~= "" then
+    return table_ui.open_path_or_glob(vim.trim(target), pattern)
+  end
+  local default_dir = vim.fn.getcwd()
+  vim.ui.input({ prompt = "Directory or glob for DuckDB JSON analytics: ", default = default_dir, completion = "dir" }, function(input)
+    if input and vim.trim(input) ~= "" then
+      table_ui.open_path_or_glob(vim.trim(input), pattern)
+    end
+  end)
+  return true
+end
+
+---Run DuckDB SUMMARIZE statistical profile on current buffer or active table view.
+function M.profile(bufnr)
+  return table_ui.profile_current(bufnr)
+end
+
+---Open Live DuckDB SQL Analytics Playground.
+function M.sql(initial_query)
+  local active = table_ui.get_active_state()
+  if active then
+    local names = {}
+    for _, c in ipairs(active.columns) do
+      names[#names + 1] = c.name
+    end
+    sql_ui.open_with_session(active.session, {
+      initial_sql = initial_query,
+      col_hint = table.concat(names, ", "),
+    })
+    return true
+  end
+  return sql_ui.open_for_buffer(vim.api.nvim_get_current_buf(), initial_query)
+end
+
+---Export current JSON buffer or active DuckDB table via COPY TO (csv/parquet/json).
+function M.export(format, out_path)
+  if not duckdb_engine.ensure_available() then
+    return false
+  end
+  local active = table_ui.get_active_state()
+  local fmt = (format and format ~= "") and format:lower() or "csv"
+
+  local function do_export(session, state, cleanup)
+    local function run(path)
+      local p = vim.fn.expand(vim.trim(path))
+      duckdb_views.export(session, fmt, p, state, function(ok, err)
+        if cleanup then
+          session:close()
+        end
+        if not ok then
+          vim.notify("super-json: Export failed: " .. tostring(err), vim.log.levels.ERROR)
+        else
+          vim.notify("super-json: Exported (" .. fmt:upper() .. ") to " .. p, vim.log.levels.INFO)
+        end
+      end)
+    end
+    if out_path and vim.trim(out_path) ~= "" then
+      run(out_path)
+    else
+      vim.ui.input({ prompt = "Export " .. fmt:upper() .. " path: ", default = vim.fn.expand("%:r") .. "." .. fmt, completion = "file" }, function(input)
+        if input and vim.trim(input) ~= "" then
+          run(input)
+        elseif cleanup then
+          session:close()
+        end
+      end)
+    end
+  end
+
+  if active then
+    do_export(active.session, active, false)
+    return true
+  end
+
+  local session, err = duckdb_engine.new_session()
+  if not session then
+    vim.notify("super-json: " .. tostring(err), vim.log.levels.ERROR)
+    return false
+  end
+  duckdb_sources.load_buffer(session, vim.api.nvim_get_current_buf(), function(meta, lerr)
+    if lerr then
+      session:close()
+      vim.notify("super-json: " .. lerr, vim.log.levels.ERROR)
+      return
+    end
+    duckdb_views.build_active_views(session, {
+      root_array = meta.info.default_root,
+      has_filename = meta.info.has_filename,
+      flatten_depth = (config.options.analytics and config.options.analytics.flatten_depth) or 2,
+    }, function(vinfo, verr)
+      if verr then
+        session:close()
+        vim.notify("super-json: " .. verr, vim.log.levels.ERROR)
+        return
+      end
+      do_export(session, { filters = {}, grep = nil, columns = vinfo.columns }, true)
+    end)
+  end)
+  return true
+end
+
 function M.inspect(bufnr)
   return inspector_ui.open(bufnr or vim.api.nvim_get_current_buf(), {
     tree = function() M.tree() end,
@@ -220,6 +340,11 @@ end
 
 function M.hub()
   local items = {
+    { label = "󰓫  CSV-Style 2D Table View (DuckDB)", fn = function() M.table() end },
+    { label = "󰉋  Folder / Glob JSON Analytics (DuckDB)", fn = function() M.dir() end },
+    { label = "󰆼  Live DuckDB SQL Analytics Playground", fn = function() M.sql() end },
+    { label = "📊 Dataset Profile (DuckDB SUMMARIZE)", fn = function() M.profile() end },
+    { label = "󰈇  Export via DuckDB (CSV / Parquet / JSON)", fn = function() M.export("csv") end },
     { label = "󰙅  Tree Explorer (Toggle)", fn = function() M.tree() end },
     { label = "󰍉  Live jq Query Playground", fn = function() M.jq() end },
     { label = "󰽛  Markdown → JSON (Convert Side-by-Side)", fn = function() M.md_convert() end },
@@ -257,9 +382,11 @@ function M.reload()
       package.loaded[name] = nil
     end
   end
+  vim.g.loaded_super_json = nil
+  pcall(vim.cmd, "runtime plugin/super_json.lua")
   local fresh = require("super_json")
   fresh.setup(config.options)
-  vim.notify("super-json: Hot-reloaded plugin modules.", vim.log.levels.INFO)
+  vim.notify("super-json: Hot-reloaded plugin modules & commands.", vim.log.levels.INFO)
   return fresh
 end
 
@@ -271,6 +398,11 @@ local function register_keymaps()
   local maps = {
     { p .. "h", function() M.hub() end, "JSON: SuperJson Action Hub" },
     { p .. "t", function() M.tree() end, "JSON: Toggle Tree Explorer" },
+    { p .. "T", function() M.table() end, "JSON: CSV-Style 2D Table View (DuckDB)" },
+    { p .. "G", function() M.dir() end, "JSON: Folder / Glob Analytics (DuckDB)" },
+    { p .. "a", function() M.profile() end, "JSON: Dataset Profile (DuckDB SUMMARIZE)" },
+    { p .. "S", function() M.sql() end, "JSON: Live DuckDB SQL Playground" },
+    { p .. "X", function() M.export("csv") end, "JSON: Export CSV / Parquet / JSON (DuckDB)" },
     { p .. "q", function() M.jq() end, "JSON: Live jq Query Playground" },
     { p .. "m", function() M.md_convert() end, "JSON: Convert Markdown to JSON" },
     { p .. "M", function() M.md_live() end, "JSON: Live Markdown → JSON Preview" },
@@ -308,5 +440,8 @@ M.jsonpath = jsonpath
 M.schema = schema_mod
 M.md_to_json = md_to_json
 M.jq_core = jq_core
+M.duckdb_engine = duckdb_engine
+M.duckdb_sources = duckdb_sources
+M.duckdb_views = duckdb_views
 
 return M

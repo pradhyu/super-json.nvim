@@ -27,6 +27,18 @@ M.defaults = {
     enabled = true,
     prefix = "<leader>j",
   },
+  analytics = {
+    duckdb_bin = "duckdb",
+    flatten_depth = 2,
+    max_col_width = 36,
+    page_size = 30,
+    union_by_name = true,
+    include_filename = true,
+    hive_partitioning = true,
+    show_footer_stats = true,
+    zebra_columns = true,
+    sql_debounce_ms = 180,
+  },
 }
 
 M.options = vim.deepcopy(M.defaults)

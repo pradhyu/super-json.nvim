@@ -2,7 +2,7 @@
 
 `super-json.nvim` is a pure-Lua (with optional `jq` CLI integration) **JSON Workbench & Markdown-to-JSON Engine** for Neovim (`>= 0.10`), designed for zero-lag exploration, querying, validation, diffing, and Markdown-table-driven JSON authoring.
 
-> **Status:** Living specification reflecting the current implemented baseline (`v0.1.0`), ready for iterative feature expansion.
+> **Status:** Living specification (`v0.2.0`) — includes Core JSON Workbench, Markdown-to-JSON, and the **DuckDB-Native Pure-Lua Analytics & Tabular Visualization Suite**.
 
 ---
 
@@ -10,9 +10,10 @@
 
 1. **Exact-Span Order-Preserving AST (`core/parser.lua`)**:
    - Instead of relying on `vim.json.decode` (which drops key insertion order and source coordinates) or brittle Treesitter query versions, all inspection, JSONPath resolution, Tree Explorer jumping, and diagnostic mapping run on a pure-Lua recursive-descent JSON parser returning exact 1-indexed `(start_line, start_col, end_line, end_col, start_offset, end_offset)` spans.
-2. **Zero External Runtime Dependencies (Graceful `jq` Acceleration)**:
+2. **100% Pure Lua + DuckDB Only (Zero Other External Dependencies)**:
    - Every core feature — parsing, formatting, sorting, JSONPath resolution, JSON Schema validation, semantic diffing, and Markdown-to-JSON conversion — runs natively in pure LuaJIT inside Neovim.
-   - When `jq` is available on `$PATH`, the live Query Playground runs `jq` asynchronously via `vim.system`; if `jq` is absent, it seamlessly falls back to `core/jsonpath.eval_simple_query`.
+   - Analytics, CSV-style 2D tabular visualization, folder/glob multi-file querying, `SUMMARIZE` profiling, `UNNEST` drill-down, and ad-hoc SQL are powered natively by **DuckDB** (`duckdb` CLI), communicating via a **pure-Lua persistent in-memory worker** (`vim.fn.jobstart` + sentinel-framed JSON stdout decoded via `vim.json.decode` — no Python, no Node.js, no bash scripts, no SQLite, and no required Neovim plugins).
+   - When `jq` is available on `$PATH`, the live `jq` Query Playground runs `jq` asynchronously via `vim.system`; if `jq` is absent, it falls back to `core/jsonpath.eval_simple_query`.
 3. **Non-Blocking UI & Cursor Safety**:
    - `ui/breadcrumb.lua` caches parsed ASTs per `(bufnr, changedtick)` and guards buffers exceeding `15,000` lines from synchronous `CursorMoved` reparsing.
    - `ui/jq_playground.lua` and `ui/md_preview.lua` debounce live re-evaluation via `vim.uv.new_timer()` (`120ms` / `180ms` default) and clean up timers/augroups on close or `BufWipeout`.
@@ -50,15 +51,23 @@ super-json.nvim/
 │       │   ├── schema.lua            # Pure-Lua JSON Schema validator + vim.diagnostic bridge
 │       │   ├── md_to_json.lua        # YAML frontmatter + Markdown table + ```test block -> JSON engine
 │       │   ├── jq.lua                # Async/sync vim.system jq runner + Lua path fallback
-│       │   └── diff.lua              # Normalized key-sorted semantic JSON diff (disk & clipboard)
+│       │   ├── diff.lua              # Normalized key-sorted semantic JSON diff (disk & clipboard)
+│       │   └── duckdb/
+│       │       ├── engine.lua        # Persistent in-memory DuckDB worker (vim.fn.jobstart + JSON sentinel)
+│       │       ├── sources.lua       # Single file, buffer, JSONL, .json.gz & folder/glob loader (vim.uv/vim.fs)
+│       │       └── views.lua         # STRUCT dot-flattening, UNNEST stack, WHERE/ORDER/SUMMARIZE/COPY builders
 │       └── ui/
 │           ├── tree.lua              # Interactive collapsible JSON Tree Explorer (sidebar/float)
 │           ├── jq_playground.lua     # 2-pane floating live jq Query Playground with history
 │           ├── md_preview.lua        # Side-by-side Markdown->JSON & live auto-sync preview + diagnostics
 │           ├── inspector.lua         # Floating JSON Inspector HUD with stats & one-key launchers
-│           └── breadcrumb.lua        # Live JSONPath winbar breadcrumb with changedtick cache
+│           ├── breadcrumb.lua        # Live JSONPath winbar breadcrumb with changedtick cache
+│           ├── table_view.lua        # CSV-style 2D virtualized tabular viewport over DuckDB
+│           ├── analytics_modals.lua  # AutoFilter, Value Frequency histogram, SUMMARIZE profile & Record card
+│           └── sql_playground.lua    # 2-pane floating live DuckDB SQL Analytics Playground
 └── tests/
-    └── test_super_json_spec.lua      # Headless Neovim test suite (9 test cases)
+    ├── test_super_json_spec.lua      # Headless Neovim core test suite (9 test cases)
+    └── test_duckdb_analytics_spec.lua# Headless Neovim DuckDB engine, folder glob, filter, UNNEST & UI tests
 ```
 
 ---
@@ -137,6 +146,25 @@ super-json.nvim/
 5. **JSONPath Breadcrumb (`ui/breadcrumb.lua`)**:
    * Auto-attaches to `*.json` / `*.jsonc` on `BufEnter`, `CursorMoved`, `BufWritePost` and renders `󰘦 $.path [type]` in `winbar` (or `Invalid JSON (L:C)` on parse error).
 
+### 3.8 DuckDB-Native Pure-Lua Analytics & CSV-Style Tabular Suite (`core/duckdb/*`, `ui/table_view.lua`, `ui/analytics_modals.lua`, `ui/sql_playground.lua`)
+1. **Persistent In-Memory DuckDB Worker (`core/duckdb/engine.lua`)**:
+   * Spawns one persistent `duckdb :memory:` process per session using `vim.fn.jobstart` with a serialized request queue and sentinel framing (`.print __SUPER_JSON_END_<seq>__`) over JSON mode (`.mode json`).
+   * Sub-5ms query turnaround after initial ingestion, zero temp database files, full async UI callbacks + synchronous test/export helper, and automatic teardown on `BufWipeout`/`VimLeavePre`.
+2. **Universal Single-File, JSONL & Folder/Glob Ingestion (`core/duckdb/sources.lua`)**:
+   * Pure-Lua recursive directory discovery via `vim.uv.fs_scandir` (zero external `find`/`fd` shell calls).
+   * Loads single `.json` / `.jsonl` / `.ndjson` / `.json.gz` files, unsaved Neovim buffers, or entire folders/globs (`**/*.{json,jsonl,ndjson}`) with `read_json_auto(..., union_by_name=true, filename=true, hive_partitioning=true)`.
+   * Automatically detects wrapper objects containing `LIST<STRUCT<...>>` arrays (e.g., `$.claims`) so opening a structured API response jumps directly into its tabular dataset while allowing 1-key switching (`R`) across multiple arrays or raw root.
+3. **Dynamic `STRUCT` Flattening, `UNNEST` Stack & SQL Builders (`core/duckdb/views.lua`)**:
+   * Introspects `DESCRIBE` to expand `STRUCT` columns into dot-notation views (`patient.firstName`, `provider.npi`) up to configurable `flatten_depth` (adjustable live via `d`/`D`).
+   * Maintains a drill-down `view_stack`: pressing `u` or `<CR>` on a `LIST` column runs `UNNEST(col)` into a child view; `<BS>` pops back up the stack.
+   * Builds safe SQL for multi-column AutoFilters (`IN`, `=`, `!=`, `>`, `>=`, `<`, `<=`, `ILIKE`, `regexp_matches`, `IS NULL`), global cross-column grep, sorting, per-column stats (`COUNT`, `DISTINCT`, `NULL%`, `SUM`, `AVG`, `MEDIAN`, `MIN`, `MAX`), `GROUP BY` frequencies, native `SUMMARIZE`, and `COPY TO` (`.csv`, `.parquet`, `.json`).
+4. **CSV-Style 2D Virtual Tabular Viewport (`ui/table_view.lua`)**:
+   * Windowed DuckDB pagination (`LIMIT/OFFSET`), sticky frozen column headers with DuckDB type tags, sort/filter/pin badges, alternating column tints, active row crosshair, highlighted active cell, right-aligned numbers, and live footer summary bar.
+   * One-key filters (`f` AutoFilter, `fv` `==`, `fx` `!=`, `/` search, `F` / `<C-f>` clear), sort (`s`/`S`), pin/hide/jump (`gp`/`gh`/`gH`/`gc`), nested drill-down (`<CR>`/`u`/`<BS>`/`K`/`d`/`D`/`R`), analytics (`gv` frequencies, `gs` `SUMMARIZE`, `gq` SQL playground), and export (`yc`/`ym`/`yj`/`X`).
+5. **Analytics Modals & Live DuckDB SQL Playground (`ui/analytics_modals.lua`, `ui/sql_playground.lua`)**:
+   * Floating Excel-style AutoFilter checklist + condition input, Value Frequency histogram (`<CR>` to filter grid), full `SUMMARIZE` dataset profile grid, and vertical Record/JSON card.
+   * 2-pane floating DuckDB SQL Playground against `raw_data` and `flat_data` with live Table (`<C-t>`) vs JSON (`<C-j>`) preview, query history, `<C-o>` to promote query results into the interactive 2D Table View, and `<C-w>` to export via `COPY TO`.
+
 ---
 
 ## 4. Configuration Schema (`lua/super_json/config.lua`)
@@ -169,6 +197,18 @@ super-json.nvim/
     enabled = true,
     prefix = "<leader>j",
   },
+  analytics = {
+    duckdb_bin = "duckdb",
+    flatten_depth = 2,
+    max_col_width = 36,
+    page_size = 30,
+    union_by_name = true,
+    include_filename = true,
+    hive_partitioning = true,
+    show_footer_stats = true,
+    zebra_columns = true,
+    sql_debounce_ms = 180,
+  },
 }
 ```
 
@@ -177,9 +217,9 @@ super-json.nvim/
 ## 5. Commands & Keymaps Surface
 
 * **User Commands:**
-  * `:SuperJson [hub|tree|jq|md|md_live|format|minify|sort|validate|schema|path|jq_path|diff|diff_clipboard|escape|unescape|inspect|breadcrumb|reload]`
+  * `:SuperJson [hub|tree|jq|md|md_live|table|dir|glob|profile|sql|freq|export|format|minify|sort|validate|schema|path|jq_path|diff|diff_clipboard|escape|unescape|inspect|breadcrumb|reload]`
   * `:SuperJsonReload`
-* **Default Keymaps (`<leader>j*`):** `jh` (hub), `jt` (tree), `jq` (jq playground), `jm` (md convert), `jM` (md live), `jf` (format), `jF` (minify), `js` (sort), `jv` (validate), `jV` (schema file), `jy` (yank JSONPath), `jY` (yank jq path), `jd` (diff disk), `jD` (diff clipboard), `je` (escape), `jE` (unescape), `ji` (inspector), `jb` (breadcrumb).
+* **Default Keymaps (`<leader>j*`):** `jh` (hub), `jt` (tree), `jT` (DuckDB 2D Table View), `jG` (Folder/Glob DuckDB Analytics), `ja` (DuckDB `SUMMARIZE` Profile), `jS` (Live DuckDB SQL Playground), `jX` (Export CSV/Parquet/JSON), `jq` (jq playground), `jm` (md convert), `jM` (md live), `jf` (format), `jF` (minify), `js` (sort), `jv` (validate), `jV` (schema file), `jy` (yank JSONPath), `jY` (yank jq path), `jd` (diff disk), `jD` (diff clipboard), `je` (escape), `jE` (unescape), `ji` (inspector), `jb` (breadcrumb).
 * **Namespace Compatibility:** Deliberately avoids `<leader>jp` and `<leader>jP` (reserved for `neovim-json-visualizer` / `JsonPlot`).
 
 ---
