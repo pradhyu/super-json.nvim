@@ -1,0 +1,43 @@
+{
+  "$schema": "./sample-schema.json",
+  "service": "claims-gateway",
+  "version": "2.4.0",
+  "active": true,
+  "claims": [
+    {
+      "claimId": "CL-7788",
+      "patient": {
+        "id": "P-99",
+        "firstName": "Alice",
+        "lastName": "Smith",
+        "email": "alice.smith@example.com"
+      },
+      "provider": {
+        "npi": "1234567890",
+        "name": "Dr. Marcus"
+      },
+      "diagnosisCodes": [
+        "I10",
+        "E11.9"
+      ],
+      "amount": 150.0
+    },
+    {
+      "claimId": "CL-9922",
+      "patient": {
+        "id": "P-44",
+        "firstName": "Bob",
+        "lastName": "Jones",
+        "email": "bob.jones@example.com"
+      },
+      "provider": {
+        "npi": "9876543210",
+        "name": "Dr. Weaver"
+      },
+      "diagnosisCodes": [
+        "M54.5"
+      ],
+      "amount": 75.5
+    }
+  ]
+}
