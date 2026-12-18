@@ -165,6 +165,19 @@ test("sources + views: loads sample-api.json, detects wrapper array 'claims', fl
   assert_eq(sum_err, nil)
   assert(#summary >= 8, "SUMMARIZE returns stats for all flattened columns")
 
+  -- Inline docked SQL bar: shorthand `patient.firstName=Alice`, auto-quoted dotted cols, and repeated full SQL without view cycles
+  local q1, qerr1 = wait_cb(function(done)
+    views.apply_inline_sql(sess, "patient.firstName=Alice", vinfo.columns, done)
+  end)
+  assert_eq(qerr1, nil, tostring(qerr1))
+  assert_eq(q1.total_rows, 1, "shorthand patient.firstName=Alice filtered to 1 row")
+
+  local q2, qerr2 = wait_cb(function(done)
+    views.apply_inline_sql(sess, "SELECT claimId, patient.email, amount FROM flat_data WHERE amount < 100", vinfo.columns, done)
+  end)
+  assert_eq(qerr2, nil, tostring(qerr2))
+  assert_eq(q2.total_rows, 1, "repeated full SQL on flat_data succeeded without circular view")
+
   sess:close()
 end)
 

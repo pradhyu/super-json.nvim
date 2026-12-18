@@ -8,6 +8,7 @@ local sources = require("super_json.core.duckdb.sources")
 local views = require("super_json.core.duckdb.views")
 local modals = require("super_json.ui.analytics_modals")
 local sql_ui = require("super_json.ui.sql_playground")
+local help_ui = require("super_json.ui.help")
 
 local M = {}
 
@@ -282,18 +283,28 @@ local function render_grid(st)
     { 3, 0, #lines[4], "SuperJsonTblBorder" },
   }
 
-  -- Highlight header cells (active / filtered)
+  -- Highlight header cells (active / filtered) and record exact 1-indexed display column click spans
+  st.col_click_spans = {}
   do
     local byte_pos = #"│" + #hdr_cells[1] + #"│"
+    local disp_col = 1 + vim.fn.strdisplaywidth("│" .. hdr_cells[1] .. "│")
     for i, hs in ipairs(hdr_spans) do
       local cell_str = hdr_cells[i + 1]
       local len = #cell_str
+      local disp_w = vim.fn.strdisplaywidth(cell_str)
+      st.col_click_spans[#st.col_click_spans + 1] = {
+        cidx = hs.cidx,
+        col = hs.col,
+        start_col = disp_col,
+        end_col = disp_col + disp_w - 1,
+      }
       if hs.cidx == st.cur_col then
         hls[#hls + 1] = { 2, byte_pos, byte_pos + len, "SuperJsonTblHeaderActive" }
       elseif st.filters[hs.col.name] then
         hls[#hls + 1] = { 2, byte_pos, byte_pos + len, "SuperJsonTblHeaderFiltered" }
       end
       byte_pos = byte_pos + len + #"│"
+      disp_col = disp_col + disp_w + 1
     end
   end
 
@@ -349,7 +360,7 @@ local function render_grid(st)
     hls[#hls + 1] = { #lines - 1, 0, #lines[#lines], "SuperJsonTblFooter" }
   end
 
-  lines[#lines + 1] = " Keys: hjkl nav │ f filter │ fv/fx ==/!= │ / grep │ s/S sort │ u UNNEST │ <CR> drill │ K card │ gv freq │ gs SUMMARIZE │ gq SQL │ d/D depth │ R root │ X export │ q quit"
+  lines[#lines + 1] = " Keys: hjkl nav │ f filter │ fv/fx ==/!= │ / grep │ s/S sort │ u UNNEST │ <CR> drill │ gv freq │ gs SUMMARIZE │ gq SQL │ X export │ ? help │ q quit"
 
   vim.bo[st.view_buf].modifiable = true
   vim.api.nvim_buf_set_lines(st.view_buf, 0, -1, false, lines)
@@ -372,6 +383,25 @@ local function refresh_footer(st)
       render_grid(st)
     end
   end)
+end
+
+local function sync_sql_bar(st)
+  if not st.sql_buf or not vim.api.nvim_buf_is_valid(st.sql_buf) then
+    return
+  end
+  if st.sql_win and vim.api.nvim_win_is_valid(st.sql_win) and vim.api.nvim_get_current_win() == st.sql_win then
+    return
+  end
+  local sql_text = st.active_inline_sql or views.current_query_sql(st)
+  vim.api.nvim_buf_set_lines(st.sql_buf, 0, -1, false, vim.split(sql_text, "\n", { plain = true }))
+end
+
+local function close_sql_bar(st)
+  if st.sql_win and vim.api.nvim_win_is_valid(st.sql_win) then
+    pcall(vim.api.nvim_win_close, st.sql_win, true)
+  end
+  st.sql_win = nil
+  st.sql_buf = nil
 end
 
 local function fetch_page(st, also_footer)
@@ -397,6 +427,7 @@ local function fetch_page(st, also_footer)
       st.top_row = 1
     end
     render_grid(st)
+    sync_sql_bar(st)
     if also_footer then
       refresh_footer(st)
     end
@@ -410,6 +441,8 @@ local function rebuild_and_fetch(st, view_opts)
       return
     end
     st.columns = vinfo.columns
+    st.source_columns = vim.deepcopy(vinfo.columns)
+    st.active_inline_sql = nil
     st.total_rows = vinfo.total_rows
     st.filtered_rows = vinfo.total_rows
     st.flatten_depth = vinfo.flatten_depth
@@ -420,6 +453,128 @@ local function rebuild_and_fetch(st, view_opts)
     st.footer_stats = nil
     fetch_page(st, true)
   end)
+end
+
+local function open_sql_bar(st)
+  if st.sql_win and vim.api.nvim_win_is_valid(st.sql_win) then
+    vim.api.nvim_set_current_win(st.sql_win)
+    return
+  end
+  if not st.view_win or not vim.api.nvim_win_is_valid(st.view_win) then
+    return
+  end
+
+  vim.api.nvim_set_current_win(st.view_win)
+  vim.cmd("leftabove 4split")
+  local sql_win = vim.api.nvim_get_current_win()
+  local sql_buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[sql_buf].buftype = "nofile"
+  vim.bo[sql_buf].bufhidden = "wipe"
+  vim.bo[sql_buf].swapfile = false
+  vim.bo[sql_buf].filetype = "sql"
+  pcall(vim.api.nvim_buf_set_name, sql_buf, "super-json://sql-bar/" .. st.label)
+  vim.api.nvim_win_set_buf(sql_win, sql_buf)
+  vim.wo[sql_win].winfixheight = true
+  vim.wo[sql_win].number = false
+  vim.wo[sql_win].relativenumber = false
+  vim.wo[sql_win].signcolumn = "no"
+  vim.wo[sql_win].wrap = true
+  vim.wo[sql_win].winbar = " 󰆼 DuckDB SQL (edits table below!) │ <CR>/<C-s> run │ <C-r> reset │ <Tab> table │ ? help │ q hide "
+
+  st.sql_win = sql_win
+  st.sql_buf = sql_buf
+
+  local initial = st.active_inline_sql or views.current_query_sql(st)
+  vim.api.nvim_buf_set_lines(sql_buf, 0, -1, false, vim.split(initial, "\n", { plain = true }))
+
+  local function run_bar_sql()
+    if not st.sql_buf or not vim.api.nvim_buf_is_valid(st.sql_buf) then
+      return
+    end
+    local raw = vim.trim(table.concat(vim.api.nvim_buf_get_lines(st.sql_buf, 0, -1, false), "\n"))
+    if raw == "" then
+      raw = "SELECT * FROM flat_data"
+    end
+    views.apply_inline_sql(st.session, raw, st.source_columns or st.columns, function(res, err)
+      if err then
+        vim.notify("super-json SQL error: " .. err, vim.log.levels.ERROR)
+        return
+      end
+      st.active_inline_sql = raw
+      st.columns = res.columns
+      st.total_rows = res.total_rows
+      st.filtered_rows = res.total_rows
+      st.filters = {}
+      st.grep = nil
+      st.sort_col = nil
+      st.cur_row = 1
+      st.top_row = 1
+      st.cur_col = math.min(st.cur_col or 1, math.max(1, #st.columns))
+      st.footer_stats = nil
+      fetch_page(st, true)
+    end)
+  end
+
+  local function reset_bar_sql()
+    st.active_inline_sql = nil
+    st.filters = {}
+    st.grep = nil
+    st.sort_col = nil
+    rebuild_and_fetch(st, {
+      root_array = st.root_array,
+      has_filename = st.has_filename,
+      flatten_depth = st.flatten_depth,
+      custom_sql = st.custom_sql,
+    })
+    if st.sql_buf and vim.api.nvim_buf_is_valid(st.sql_buf) then
+      vim.api.nvim_buf_set_lines(st.sql_buf, 0, -1, false, { "SELECT * FROM flat_data" })
+    end
+  end
+
+  vim.keymap.set("n", "<CR>", run_bar_sql, { buffer = sql_buf, silent = true, desc = "Run SQL and update table" })
+  vim.keymap.set({ "n", "i" }, "<C-s>", function()
+    vim.cmd("stopinsert")
+    run_bar_sql()
+  end, { buffer = sql_buf, silent = true, desc = "Run SQL and update table" })
+  vim.keymap.set({ "n", "i" }, "<C-CR>", function()
+    vim.cmd("stopinsert")
+    run_bar_sql()
+  end, { buffer = sql_buf, silent = true, desc = "Run SQL and update table" })
+  vim.keymap.set({ "n", "i" }, "<C-r>", function()
+    vim.cmd("stopinsert")
+    reset_bar_sql()
+  end, { buffer = sql_buf, silent = true, desc = "Reset SQL filter" })
+  vim.keymap.set("n", "<Tab>", function()
+    if st.view_win and vim.api.nvim_win_is_valid(st.view_win) then
+      vim.api.nvim_set_current_win(st.view_win)
+    end
+  end, { buffer = sql_buf, silent = true, desc = "Focus table view" })
+  vim.keymap.set("n", "?", function()
+    help_ui.open("sql")
+  end, { buffer = sql_buf, silent = true, desc = "SQL Help & Examples" })
+  vim.keymap.set("i", "<F1>", function()
+    help_ui.open("sql")
+  end, { buffer = sql_buf, silent = true, desc = "SQL Help & Examples" })
+  vim.keymap.set("n", "q", function()
+    close_sql_bar(st)
+    if st.view_win and vim.api.nvim_win_is_valid(st.view_win) then
+      vim.api.nvim_set_current_win(st.view_win)
+    end
+  end, { buffer = sql_buf, silent = true, desc = "Hide SQL bar" })
+  vim.keymap.set("n", "gq", function()
+    close_sql_bar(st)
+    if st.view_win and vim.api.nvim_win_is_valid(st.view_win) then
+      vim.api.nvim_set_current_win(st.view_win)
+    end
+  end, { buffer = sql_buf, silent = true, desc = "Hide SQL bar" })
+end
+
+local function toggle_sql_bar(st)
+  if st.sql_win and vim.api.nvim_win_is_valid(st.sql_win) then
+    close_sql_bar(st)
+  else
+    open_sql_bar(st)
+  end
 end
 
 local function current_row_obj(st)
@@ -752,6 +907,10 @@ local function attach_keymaps(st)
   end, "Dataset SUMMARIZE profile")
 
   map("gq", function()
+    toggle_sql_bar(st)
+  end, "Toggle inline DuckDB SQL bar above table")
+
+  map("gQ", function()
     local names = {}
     for _, c in ipairs(st.columns) do
       names[#names + 1] = c.name
@@ -770,7 +929,102 @@ local function attach_keymaps(st)
         rebuild_and_fetch(st, { custom_sql = sql, flatten_depth = st.flatten_depth })
       end,
     })
-  end, "Open Live DuckDB SQL Playground")
+  end, "Open floating DuckDB SQL Playground")
+
+  -- Direct Mouse Click Support:
+  --   * Click column header (line 3) -> select column & open AutoFilter directly!
+  --   * Right-click column header    -> toggle ASC/DESC sort on that column
+  --   * Click top banner (line 1)    -> toggle inline SQL query bar
+  --   * Click data cell (line >= 5)  -> move active crosshair to clicked cell
+  --   * Double-click data cell       -> inspect row/cell JSON (or UNNEST if LIST)
+  local function col_at_click(screen_col)
+    for _, span in ipairs(st.col_click_spans or {}) do
+      if screen_col >= span.start_col and screen_col <= span.end_col then
+        return span.cidx, span.col
+      end
+    end
+    return nil, nil
+  end
+
+  map("<LeftMouse>", function()
+    local mp = vim.fn.getmousepos()
+    if not mp or mp.winid ~= st.view_win then
+      return
+    end
+    if mp.line == 1 then
+      toggle_sql_bar(st)
+      return
+    end
+    local cidx, col = col_at_click(mp.wincol)
+    if mp.line == 3 and cidx and col then
+      st.cur_col = cidx
+      st.footer_stats = nil
+      render_grid(st)
+      refresh_footer(st)
+      modals.open_autofilter(st.session, col, st, function(flt)
+        st.filters[col.name] = flt
+        st.cur_row = 1
+        st.top_row = 1
+        fetch_page(st, true)
+      end)
+      return
+    end
+    local rel_row = mp.line - 4
+    if rel_row >= 1 and rel_row <= #(st.page_rows or {}) then
+      st.cur_row = (st.top_row - 1) + rel_row
+      if cidx then
+        st.cur_col = cidx
+        st.footer_stats = nil
+      end
+      render_grid(st)
+      if cidx then
+        refresh_footer(st)
+      end
+    end
+  end, "Click header to filter, banner for SQL, cell to select")
+
+  map("<RightMouse>", function()
+    local mp = vim.fn.getmousepos()
+    if not mp or mp.winid ~= st.view_win then
+      return
+    end
+    if mp.line == 3 then
+      local cidx, col = col_at_click(mp.wincol)
+      if cidx and col then
+        st.cur_col = cidx
+        if st.sort_col == col.name and st.sort_dir == "ASC" then
+          st.sort_dir = "DESC"
+        else
+          st.sort_col = col.name
+          st.sort_dir = "ASC"
+        end
+        st.top_row = 1
+        st.cur_row = 1
+        fetch_page(st, true)
+      end
+    end
+  end, "Right-click column header to toggle sort")
+
+  map("<2-LeftMouse>", function()
+    local mp = vim.fn.getmousepos()
+    if not mp or mp.winid ~= st.view_win then
+      return
+    end
+    local rel_row = mp.line - 4
+    if rel_row >= 1 and rel_row <= #(st.page_rows or {}) then
+      st.cur_row = (st.top_row - 1) + rel_row
+      local cidx, col = col_at_click(mp.wincol)
+      if cidx then
+        st.cur_col = cidx
+      end
+      render_grid(st)
+      if col and col.badge == "LIST" then
+        do_unnest()
+      else
+        modals.open_record_card(current_row_obj(st), st.columns, st.columns[st.cur_col])
+      end
+    end
+  end, "Double-click cell to inspect JSON or UNNEST")
 
   -- Yank & Export
   map("ym", function()
@@ -829,6 +1083,10 @@ local function attach_keymaps(st)
     end)
   end, "Export via DuckDB COPY TO")
 
+  map("?", function()
+    help_ui.open("table")
+  end, "Show Help & Examples")
+
   map("q", function()
     M.close(buf)
   end, "Close table view")
@@ -841,6 +1099,7 @@ function M.close(view_buf)
     return
   end
   active_sessions[view_buf] = nil
+  close_sql_bar(st)
   if st.session then
     pcall(function()
       st.session:close()

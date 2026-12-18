@@ -193,6 +193,12 @@ test("UI: tree explorer, md_preview, inspector, and format command work cleanly"
   local win = sj.inspect(buf)
   assert(vim.api.nvim_win_is_valid(win), "inspector opened")
   vim.api.nvim_win_close(win, true)
+
+  for _, topic in ipairs({ "table", "sql", "autofilter", "tree", "jq", "markdown", "global" }) do
+    local hwin = sj.help(topic)
+    assert(vim.api.nvim_win_is_valid(hwin), "help opened for topic " .. topic)
+    vim.api.nvim_win_close(hwin, true)
+  end
 end)
 
 print(string.format("\nResults: %d passed, %d failed", passed, failed))

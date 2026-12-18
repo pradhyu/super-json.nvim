@@ -2,6 +2,7 @@
 
 local parser = require("super_json.core.parser")
 local jsonpath = require("super_json.core.jsonpath")
+local help_ui = require("super_json.ui.help")
 
 local M = {}
 
@@ -50,7 +51,7 @@ function M.open(src_buf, actions)
   lines[#lines + 1] = "    [f] Format JSON        [m] Minify JSON"
   lines[#lines + 1] = "    [s] Sort Keys          [v] Validate / Schema"
   lines[#lines + 1] = "    [y] Yank JSONPath      [d] Semantic Diff (Disk)"
-  lines[#lines + 1] = "    [M] Markdown → JSON    [<Esc>] Close"
+  lines[#lines + 1] = "    [M] Markdown → JSON    [?] Help & Examples  [<Esc>] Close"
   lines[#lines + 1] = ""
 
   local buf = vim.api.nvim_create_buf(false, true)
@@ -89,6 +90,9 @@ function M.open(src_buf, actions)
 
   vim.keymap.set("n", "<Esc>", close, { buffer = buf, silent = true })
   vim.keymap.set("n", "x", close, { buffer = buf, silent = true })
+  vim.keymap.set("n", "?", function()
+    help_ui.open("global")
+  end, { buffer = buf, silent = true })
 
   if actions then
     vim.keymap.set("n", "t", function() run(actions.tree) end, { buffer = buf, silent = true })

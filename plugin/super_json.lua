@@ -28,6 +28,7 @@ local SUBCOMMANDS = {
   "unescape",
   "inspect",
   "breadcrumb",
+  "help",
   "reload",
 }
 
@@ -95,6 +96,8 @@ vim.api.nvim_create_user_command("SuperJson", function(cmd)
     sj.inspect()
   elseif sub == "breadcrumb" then
     sj.breadcrumb_toggle()
+  elseif sub == "help" then
+    sj.help(args[2])
   elseif sub == "reload" then
     sj.reload()
   else
@@ -115,6 +118,9 @@ end, {
     end
     if parts[2] == "export" and #parts == 3 then
       return { "csv", "parquet", "json" }
+    end
+    if parts[2] == "help" and #parts == 3 then
+      return { "table", "sql", "autofilter", "tree", "jq", "markdown", "global" }
     end
     return {}
   end,

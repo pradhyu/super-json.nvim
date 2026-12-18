@@ -6,6 +6,7 @@ local engine = require("super_json.core.duckdb.engine")
 local sources = require("super_json.core.duckdb.sources")
 local views = require("super_json.core.duckdb.views")
 local formatter = require("super_json.core.formatter")
+local help_ui = require("super_json.ui.help")
 
 local M = {}
 
@@ -142,7 +143,7 @@ local function render_output(rows, err, elapsed_ms)
     local badge = err and " ⚠ Error "
       or string.format(" ✓ %d rows in %.1f ms [%s] ", #(rows or {}), elapsed_ms or 0, state.mode:upper())
     pcall(vim.api.nvim_win_set_config, state.out_win, {
-      title = " Output —" .. badge .. "│ <C-t>/<C-j> view │ <C-o> table │ <C-y> yank │ <C-w> export │ q close ",
+      title = " Output —" .. badge .. "│ <C-t>/<C-j> view │ <C-o> table │ <C-y> yank │ <C-w> export │ ? help │ q close ",
       title_pos = "center",
     })
   end
@@ -244,6 +245,8 @@ local function mount_windows(session, owns_session, initial_sql, col_hint, on_pr
   end
 
   for _, b in ipairs({ state.prompt_buf, state.out_buf }) do
+    vim.keymap.set("n", "?", function() help_ui.open("sql") end, { buffer = b, silent = true })
+    vim.keymap.set("i", "<F1>", function() help_ui.open("sql") end, { buffer = b, silent = true })
     vim.keymap.set("n", "q", close_playground, { buffer = b, silent = true })
     vim.keymap.set("n", "<Esc>", close_playground, { buffer = b, silent = true })
     vim.keymap.set({ "n", "i" }, "<C-t>", function()

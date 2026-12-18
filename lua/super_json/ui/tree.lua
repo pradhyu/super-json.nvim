@@ -3,6 +3,7 @@
 local config = require("super_json.config")
 local parser = require("super_json.core.parser")
 local jsonpath = require("super_json.core.jsonpath")
+local help_ui = require("super_json.ui.help")
 
 local M = {}
 
@@ -114,7 +115,7 @@ local function render_tree()
     header = header .. "  [filter: " .. state.filter .. "]"
   end
   lines[1] = header
-  lines[2] = "  <CR> toggle │ o jump │ y/Y path │ / filter │ E/C all │ q quit"
+  lines[2] = "  <CR> toggle │ o jump │ y/Y path │ / filter │ E/C all │ ? help │ q quit"
   lines[3] = string.rep("─", 56)
   hls[#hls + 1] = { 0, 0, #lines[1], "SuperJsonTreeHeader" }
   hls[#hls + 1] = { 1, 0, #lines[2], "SuperJsonTreeMeta" }
@@ -409,6 +410,10 @@ function M.open(src_buf)
   map("r", function()
     M.refresh()
   end, "Refresh tree")
+
+  map("?", function()
+    help_ui.open("tree")
+  end, "Show Help & Examples")
 
   map("q", M.close, "Close tree")
   map("<Esc>", M.close, "Close tree")

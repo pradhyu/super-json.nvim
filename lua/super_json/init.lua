@@ -15,6 +15,7 @@ local inspector_ui = require("super_json.ui.inspector")
 local breadcrumb_ui = require("super_json.ui.breadcrumb")
 local table_ui = require("super_json.ui.table_view")
 local sql_ui = require("super_json.ui.sql_playground")
+local help_ui = require("super_json.ui.help")
 local duckdb_engine = require("super_json.core.duckdb.engine")
 local duckdb_sources = require("super_json.core.duckdb.sources")
 local duckdb_views = require("super_json.core.duckdb.views")
@@ -209,6 +210,10 @@ function M.breadcrumb_toggle()
   return breadcrumb_ui.toggle()
 end
 
+function M.help(topic)
+  return help_ui.open(topic or "global")
+end
+
 ---Open current JSON/JSONL buffer (or optional file/root) in CSV-style DuckDB 2D Table View.
 function M.table(target)
   if target and vim.trim(target) ~= "" then
@@ -362,6 +367,7 @@ function M.hub()
     { label = "󰌑  Escape JSON String", fn = function() M.escape() end },
     { label = "󰌒  Unescape JSON String", fn = function() M.unescape() end },
     { label = "󰘦  Toggle JSONPath Breadcrumb", fn = function() M.breadcrumb_toggle() end },
+    { label = "❓ Help & Examples Cheatsheet (?)", fn = function() M.help("global") end },
   }
 
   vim.ui.select(items, {
@@ -419,6 +425,7 @@ local function register_keymaps()
     { p .. "E", function() M.unescape() end, "JSON: Unescape String" },
     { p .. "i", function() M.inspect() end, "JSON: Inspector HUD" },
     { p .. "b", function() M.breadcrumb_toggle() end, "JSON: Toggle JSONPath Breadcrumb" },
+    { p .. "?", function() M.help("global") end, "JSON: Help & Examples Cheatsheet" },
   }
   for _, m in ipairs(maps) do
     vim.keymap.set("n", m[1], m[2], { silent = true, desc = m[3] })

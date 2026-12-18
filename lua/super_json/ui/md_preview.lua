@@ -5,6 +5,7 @@ local config = require("super_json.config")
 local parser = require("super_json.core.parser")
 local md_to_json = require("super_json.core.md_to_json")
 local schema_mod = require("super_json.core.schema")
+local help_ui = require("super_json.ui.help")
 
 local M = {}
 
@@ -105,7 +106,7 @@ local function render_session(src_buf)
     end
     local sync_badge = sess.live and " [LIVE]" or ""
     vim.wo[sess.out_win].winbar = string.format(
-      " 󰘦 Markdown → JSON (%s)%s │%s│ y yank │ w save │ q close ",
+      " 󰘦 Markdown → JSON (%s)%s │%s│ y yank │ w save │ ? help │ q close ",
       mode_label,
       sync_badge,
       status
@@ -234,6 +235,10 @@ function M.open(src_buf, opts)
   end
 
   -- Keymaps inside JSON output window
+  vim.keymap.set("n", "?", function()
+    help_ui.open("markdown")
+  end, { buffer = out_buf, silent = true, desc = "Show Markdown->JSON Help & Examples" })
+
   vim.keymap.set("n", "q", function()
     M.close(src_buf)
   end, { buffer = out_buf, silent = true, desc = "Close Markdown->JSON preview" })

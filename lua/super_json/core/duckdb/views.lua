@@ -208,21 +208,28 @@ function M.build_active_views(session, opts, callback)
         callback(nil, "Dataset contains no columns")
         return
       end
-      local flat_sql = "CREATE OR REPLACE VIEW flat_data AS SELECT " .. table.concat(exprs, ", ") .. " FROM active_base"
-      session:query(flat_sql, function(r2)
-        if r2.error then
-          callback(nil, r2.error)
+      local src_flat_sql = "CREATE OR REPLACE VIEW source_flat AS SELECT " .. table.concat(exprs, ", ") .. " FROM active_base"
+      session:query(src_flat_sql, function(r_src)
+        if r_src.error then
+          callback(nil, r_src.error)
           return
         end
-        session:query("SELECT COUNT(*) AS cnt FROM flat_data", function(cnt)
-          local total = (cnt.rows and cnt.rows[1] and tonumber(cnt.rows[1].cnt)) or 0
-          callback({
-            view_name = "flat_data",
-            columns = col_meta,
-            total_rows = total,
-            flatten_depth = depth,
-            root_array = opts.root_array,
-          }, nil)
+        local flat_sql = "CREATE OR REPLACE VIEW flat_data AS SELECT * FROM source_flat"
+        session:query(flat_sql, function(r2)
+          if r2.error then
+            callback(nil, r2.error)
+            return
+          end
+          session:query("SELECT COUNT(*) AS cnt FROM flat_data", function(cnt)
+            local total = (cnt.rows and cnt.rows[1] and tonumber(cnt.rows[1].cnt)) or 0
+            callback({
+              view_name = "flat_data",
+              columns = col_meta,
+              total_rows = total,
+              flatten_depth = depth,
+              root_array = opts.root_array,
+            }, nil)
+          end)
         end)
       end)
     end)
@@ -339,6 +346,124 @@ function M.parse_filter_expr(input)
     end
   end
   return { op = "contains", value = s }
+end
+
+---Build the current human-readable DuckDB SQL reflecting active filters, grep, and sort.
+function M.current_query_sql(state)
+  local where_sql = M.build_where(state.filters, state.grep, state.columns)
+  local order_sql = ""
+  if state.sort_col and state.sort_col ~= "" then
+    order_sql = string.format("ORDER BY %s %s", engine.sql_ident(state.sort_col), state.sort_dir == "DESC" and "DESC" or "ASC")
+  end
+  local parts = { "SELECT * FROM flat_data" }
+  if where_sql ~= "" then
+    parts[#parts + 1] = where_sql
+  end
+  if order_sql ~= "" then
+    parts[#parts + 1] = order_sql
+  end
+  return table.concat(parts, "\n")
+end
+
+---Normalize inline SQL or shorthand filter expressions (e.g. `patient.state = 'FL'` or `patient.state=FL`)
+---into a cycle-free DuckDB query reading from `source_flat` (or `raw_data`).
+---@param input string
+---@param columns table[]
+---@return string normalized_sql
+function M.normalize_inline_sql(input, columns)
+  local sql = vim.trim((input or ""):gsub(";%s*$", ""))
+  if sql == "" then
+    return "SELECT * FROM source_flat"
+  end
+
+  -- Check if user wrote a shorthand WHERE predicate instead of a full SELECT/WITH/PIVOT/SUMMARIZE/FROM query
+  local upper = sql:upper()
+  local is_full_sql = upper:match("^SELECT%s")
+    or upper:match("^WITH%s")
+    or upper:match("^FROM%s")
+    or upper:match("^PIVOT%s")
+    or upper:match("^UNPIVOT%s")
+    or upper:match("^SUMMARIZE%s")
+
+  local targets_raw = sql:lower():find("from%s+raw_data") ~= nil
+
+  -- Auto-quote known dotted column names (e.g. patient.state -> "patient.state") when not querying raw_data
+  if not targets_raw and columns then
+    -- Sort longest column names first so longer prefixes match first
+    local dotted = {}
+    for _, c in ipairs(columns) do
+      if c.name:find(".", 1, true) then
+        dotted[#dotted + 1] = c.name
+      end
+    end
+    table.sort(dotted, function(a, b) return #a > #b end)
+    for _, cname in ipairs(dotted) do
+      local escaped = vim.pesc(cname)
+      -- Quote unquoted occurrences (not already preceded by ")
+      sql = sql:gsub('([^"%w_%.])' .. escaped .. '([^"%w_%.])', '%1"' .. cname .. '"%2')
+      sql = sql:gsub('^' .. escaped .. '([^"%w_%.])', '"' .. cname .. '"%1')
+      sql = sql:gsub('([^"%w_%.])' .. escaped .. '$', '%1"' .. cname .. '"')
+    end
+  end
+
+  if not is_full_sql then
+    -- Handle ultra-short `col=VAL` or `col!=VAL` with unquoted string value (e.g. `patient.state=FL`)
+    sql = sql:gsub('("?[A-Za-z_][A-Za-z0-9_%.]*"?)%s*([=!]=?)%s*([A-Za-z][A-Za-z0-9_%-]*)', function(lhs, op, rhs)
+      local ru = rhs:upper()
+      if ru == "NULL" or ru == "TRUE" or ru == "FALSE" or ru == "AND" or ru == "OR" then
+        return lhs .. " " .. (op == "==" and "=" or op) .. " " .. rhs
+      end
+      return lhs .. " " .. (op == "==" and "=" or op) .. " " .. engine.sql_str(rhs)
+    end)
+    sql = "SELECT * FROM source_flat WHERE " .. sql
+  else
+    -- Map FROM flat_data -> FROM source_flat so updating flat_data never creates a circular view
+    sql = sql:gsub("([Ff][Rr][Oo][Mm]%s+)[Ff][Ll][Aa][Tt]_[Dd][Aa][Tt][Aa]([^%w_])", "%1source_flat%2")
+    sql = sql:gsub("([Ff][Rr][Oo][Mm]%s+)[Ff][Ll][Aa][Tt]_[Dd][Aa][Tt][Aa]$", "%1source_flat")
+    sql = sql:gsub("([Jj][Oo][Ii][Nn]%s+)[Ff][Ll][Aa][Tt]_[Dd][Aa][Tt][Aa]([^%w_])", "%1source_flat%2")
+    sql = sql:gsub("([Jj][Oo][Ii][Nn]%s+)[Ff][Ll][Aa][Tt]_[Dd][Aa][Tt][Aa]$", "%1source_flat")
+  end
+
+  return sql
+end
+
+---Apply an inline DuckDB SQL query directly onto `flat_data` and return updated column metadata + row count.
+function M.apply_inline_sql(session, raw_input, source_columns, callback)
+  local norm = M.normalize_inline_sql(raw_input, source_columns)
+  local create_sql = "CREATE OR REPLACE VIEW flat_data AS " .. norm
+  session:query(create_sql, function(r1)
+    if r1.error then
+      callback(nil, r1.error)
+      return
+    end
+    session:query("DESCRIBE flat_data", function(desc)
+      if desc.error or not desc.rows then
+        callback(nil, desc.error or "Failed to describe query result")
+        return
+      end
+      local col_meta = {}
+      for _, c in ipairs(desc.rows) do
+        local badge, is_num, is_nested = M.classify_type(c.column_type)
+        col_meta[#col_meta + 1] = {
+          name = c.column_name,
+          raw_expr = engine.sql_ident(c.column_name),
+          dtype = tostring(c.column_type or "VARCHAR"),
+          badge = c.column_name == "_file" and "FILE" or badge,
+          is_numeric = is_num,
+          is_nested = is_nested,
+        }
+      end
+      session:query("SELECT COUNT(*) AS cnt FROM flat_data", function(cnt)
+        local total = (cnt.rows and cnt.rows[1] and tonumber(cnt.rows[1].cnt)) or 0
+        callback({
+          columns = col_meta,
+          total_rows = total,
+          elapsed_ms = (r1.elapsed_ms or 0) + (cnt.elapsed_ms or 0),
+          executed_sql = norm,
+        }, nil)
+      end)
+    end)
+  end)
 end
 
 ---Fetch a paginated slice of rows plus filtered count from `flat_data`.

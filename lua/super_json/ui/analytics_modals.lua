@@ -6,6 +6,7 @@
 
 local views = require("super_json.core.duckdb.views")
 local formatter = require("super_json.core.formatter")
+local help_ui = require("super_json.ui.help")
 
 local M = {}
 
@@ -44,6 +45,9 @@ local function open_float(lines, opts)
   end
   vim.keymap.set("n", "q", close, { buffer = buf, silent = true })
   vim.keymap.set("n", "<Esc>", close, { buffer = buf, silent = true })
+  vim.keymap.set("n", "?", function()
+    help_ui.open(opts.help_topic or "autofilter")
+  end, { buffer = buf, silent = true })
   return buf, win, close
 end
 
@@ -107,7 +111,7 @@ function M.open_autofilter(session, col_meta, state, on_apply)
     local header_lines = 3
     local function build_lines()
       local out = {
-        "  <Space> toggle │ <CR> apply │ e expression (>100, ~regex, null) │ a all │ c clear │ q quit",
+        "  <Space> toggle │ <CR> apply │ e expression (>100, ~regex, null) │ a all │ c clear │ ? help │ q quit",
         "  " .. string.rep("─", 78),
         string.format("  %-4s %-42s %10s %8s", "Sel", "Value", "Count", "%"),
       }
@@ -213,7 +217,7 @@ function M.open_frequency(session, col_meta, state, on_select)
     end
 
     local lines = {
-      "  <CR> filter grid to value │ y yank table │ q close",
+      "  <CR> filter grid to value │ y yank table │ ? help │ q close",
       "  " .. string.rep("─", 82),
       string.format("  %-34s %10s %8s  %s", "Value", "Count", "%", "Distribution"),
     }
@@ -297,7 +301,7 @@ function M.open_profile(session, state)
     end
 
     local lines = {
-      string.format("  󰆼 DuckDB SUMMARIZE — %d column(s) profiled in %.1f ms │ y yank │ q close", #rows, elapsed_ms or 0),
+      string.format("  󰆼 DuckDB SUMMARIZE — %d column(s) profiled in %.1f ms │ y yank │ ? help │ q close", #rows, elapsed_ms or 0),
       "  " .. table.concat(sep_parts, "─┼─"),
       "  " .. table.concat(hdr_parts, " │ "),
       "  " .. table.concat(sep_parts, "─┼─"),

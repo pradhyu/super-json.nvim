@@ -2,6 +2,7 @@
 
 local config = require("super_json.config")
 local jq = require("super_json.core.jq")
+local help_ui = require("super_json.ui.help")
 
 local M = {}
 
@@ -53,7 +54,7 @@ local function set_output(text, is_error)
     local engine = jq.has_jq() and "jq" or "lua-path"
     local badge = is_error and " ⚠ Error " or string.format(" ✓ %d lines (%s) ", #lines, engine)
     pcall(vim.api.nvim_win_set_config, state.out_win, {
-      title = " JSON Output —" .. badge .. "│ <C-y> yank │ <C-s> split │ <C-r> replace │ q close ",
+      title = " JSON Output —" .. badge .. "│ <C-y> yank │ <C-s> split │ <C-r> replace │ ? help │ q close ",
       title_pos = "center",
     })
   end
@@ -195,6 +196,8 @@ function M.open(src_buf, initial_query)
   end
 
   for _, b in ipairs({ state.prompt_buf, state.out_buf }) do
+    vim.keymap.set("n", "?", function() help_ui.open("jq") end, { buffer = b, silent = true })
+    vim.keymap.set("i", "<F1>", function() help_ui.open("jq") end, { buffer = b, silent = true })
     vim.keymap.set("n", "q", close_playground, { buffer = b, silent = true })
     vim.keymap.set("n", "<Esc>", close_playground, { buffer = b, silent = true })
     vim.keymap.set({ "n", "i" }, "<C-y>", yank_output, { buffer = b, silent = true })
