@@ -28,6 +28,8 @@ local SUBCOMMANDS = {
   "unescape",
   "inspect",
   "breadcrumb",
+  "rainbow",
+  "zebra",
   "help",
   "reload",
 }
@@ -96,6 +98,10 @@ vim.api.nvim_create_user_command("SuperJson", function(cmd)
     sj.inspect()
   elseif sub == "breadcrumb" then
     sj.breadcrumb_toggle()
+  elseif sub == "rainbow" then
+    sj.toggle_rainbow()
+  elseif sub == "zebra" or sub == "zebra_rows" then
+    sj.toggle_zebra_rows()
   elseif sub == "help" then
     sj.help(args[2])
   elseif sub == "reload" then

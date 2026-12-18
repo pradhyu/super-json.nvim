@@ -201,6 +201,64 @@ test("UI: tree explorer, md_preview, inspector, and format command work cleanly"
   end
 end)
 
+test("editor_hl: rainbow nesting/JSONL columns, zebra rows, top-level config shorthands & toggles", function()
+  local cfg = require("super_json.config")
+  local ed = sj.editor_hl
+  ed.clear_overrides()
+
+  -- Top-level shorthand cascades to both analytics and editor
+  cfg.setup({ rainbow_columns = true, zebra_rows = false, rainbow_palette = { "#111111", "#222222", "#333333" } })
+  assert_eq(cfg.options.analytics.rainbow_columns, true)
+  assert_eq(cfg.options.editor.rainbow, true)
+  assert_eq(cfg.options.analytics.zebra_rows, false)
+  assert_eq(cfg.options.editor.zebra_rows, false)
+  assert_eq(#cfg.options.editor.rainbow_palette, 3)
+
+  -- Restore defaults
+  cfg.setup({})
+  assert_eq(cfg.options.editor.rainbow, false)
+  assert_eq(cfg.options.editor.zebra_rows, true)
+
+  -- Pretty-printed JSON: brackets and keys colored by nesting depth
+  local spans_d1, end_d1 = ed.compute_line_highlights('  "patient": {', 1, 8)
+  assert_eq(end_d1, 2, "opening brace increments depth to 2")
+  local saw_key_d1, saw_brace_d2 = false, false
+  for _, sp in ipairs(spans_d1) do
+    if sp[3] == "SuperJsonEditRainbow1" then saw_key_d1 = true end
+    if sp[3] == "SuperJsonEditRainbow2" then saw_brace_d2 = true end
+  end
+  assert(saw_key_d1, "depth-1 key gets SuperJsonEditRainbow1")
+  assert(saw_brace_d2, "depth-2 opening brace gets SuperJsonEditRainbow2")
+
+  -- JSONL / compact single-line object: each field gets its own column rainbow color
+  local jsonl_line = '{"id": 101, "region": "US", "amount": 250.5}'
+  local spans_jl, end_jl = ed.compute_line_highlights(jsonl_line, 0, 8)
+  assert_eq(end_jl, 0, "balanced JSONL line returns depth 0")
+  local jl_groups = {}
+  for _, sp in ipairs(spans_jl) do
+    jl_groups[sp[3]] = true
+  end
+  assert(jl_groups["SuperJsonEditRainbow1"], "field 1 gets SuperJsonEditRainbow1")
+  assert(jl_groups["SuperJsonEditRainbow2"], "field 2 gets SuperJsonEditRainbow2")
+  assert(jl_groups["SuperJsonEditRainbow3"], "field 3 gets SuperJsonEditRainbow3")
+
+  -- Live buffer toggles via sj.toggle_rainbow / sj.toggle_zebra_rows
+  local jbuf = vim.api.nvim_create_buf(true, false)
+  vim.bo[jbuf].filetype = "json"
+  vim.api.nvim_buf_set_lines(jbuf, 0, -1, false, { "{", '  "a": 1,', '  "b": 2', "}" })
+  vim.api.nvim_set_current_buf(jbuf)
+  assert_eq(ed.is_json_buffer(jbuf), true)
+  assert_eq(ed.get_state(jbuf).rainbow, false)
+  assert_eq(ed.get_state(jbuf).zebra_rows, true)
+
+  assert_eq(sj.toggle_rainbow(jbuf), true, "toggle_rainbow turns editor rainbow ON")
+  assert_eq(ed.get_state(jbuf).rainbow, true)
+  assert_eq(sj.toggle_zebra_rows(jbuf), false, "toggle_zebra_rows turns editor zebra OFF")
+  assert_eq(ed.get_state(jbuf).zebra_rows, false)
+
+  pcall(vim.api.nvim_buf_delete, jbuf, { force = true })
+end)
+
 print(string.format("\nResults: %d passed, %d failed", passed, failed))
 if failed > 0 then
   vim.cmd("cquit 1")

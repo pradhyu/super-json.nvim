@@ -62,6 +62,7 @@ super-json.nvim/
 │           ├── md_preview.lua        # Side-by-side Markdown->JSON & live auto-sync preview + diagnostics
 │           ├── inspector.lua         # Floating JSON Inspector HUD with stats & one-key launchers
 │           ├── breadcrumb.lua        # Live JSONPath winbar breadcrumb with changedtick cache
+│           ├── editor_hl.lua         # Ephemeral rainbow nesting/field colors & zebra rows for JSON edit buffers
 │           ├── table_view.lua        # CSV-style 2D virtualized tabular viewport over DuckDB
 │           ├── analytics_modals.lua  # AutoFilter, Value Frequency histogram, SUMMARIZE profile & Record card
 │           └── sql_playground.lua    # 2-pane floating live DuckDB SQL Analytics Playground
@@ -196,6 +197,11 @@ super-json.nvim/
   keymaps = {
     enabled = true,
     prefix = "<leader>j",
+  },
+  editor = {
+    rainbow = false, -- rainbow keys/brackets in JSON & rainbow fields in JSONL (<leader>jr)
+    zebra_rows = true, -- alternating row background in JSON edit buffers (<leader>jz)
+    rainbow_palette = nil, -- optional custom hex palette
   },
   analytics = {
     duckdb_bin = "duckdb",

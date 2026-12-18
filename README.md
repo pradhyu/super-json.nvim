@@ -61,6 +61,13 @@ An all-in-one **JSON Workbench**, **DuckDB Analytics & CSV-Style Tabular Visuali
   opts = {
     indent = 2,
     jq_bin = "jq",
+    -- Optional top-level shorthands apply to BOTH Table View and JSON Edit View:
+    -- rainbow_columns = true,
+    -- zebra_rows = true,
+    editor = {
+      rainbow = false,    -- rainbow keys/brackets in JSON & rainbow fields in JSONL (<leader>jr)
+      zebra_rows = true,  -- alternating row background in JSON edit buffers (<leader>jz)
+    },
     analytics = {
       duckdb_bin = "duckdb",
       flatten_depth = 2,
@@ -68,8 +75,8 @@ An all-in-one **JSON Workbench**, **DuckDB Analytics & CSV-Style Tabular Visuali
       include_filename = true,
       hive_partitioning = true,
       zebra_columns = true,
-      zebra_rows = true, -- alternating row background shading (toggle live with `gz`)
-      rainbow_columns = false, -- distinct rainbow color per column (toggle live with `gr`)
+      zebra_rows = true, -- alternating row background shading (toggle live with `gz` / `<leader>jz`)
+      rainbow_columns = false, -- distinct rainbow color per column (toggle live with `gr` / `<leader>jr`)
       -- rainbow_palette = { "#7aa2f7", "#9ece6a", "#e0af68", "#bb9af7", "#2ac3de", "#f7768e", "#ff9e64", "#73daca" },
     },
     tree = {
@@ -134,6 +141,8 @@ All default keymaps use the `<leader>j` prefix (configurable via `keymaps.prefix
 | `<leader>jE` | `:SuperJson unescape` | Unescape a JSON string literal |
 | `<leader>ji` | `:SuperJson inspect` | Open Floating JSON Inspector HUD |
 | `<leader>jb` | `:SuperJson breadcrumb` | Toggle JSONPath winbar breadcrumb |
+| `<leader>jr` | `:SuperJson rainbow` | Toggle rainbow colors (Table View & JSON/JSONL Edit View) |
+| `<leader>jz` | `:SuperJson zebra` | Toggle alternating row backgrounds (Table View & JSON/JSONL Edit View) |
 | — | `:SuperJsonReload` | Hot-reload plugin Lua modules without restarting |
 
 ### Inside DuckDB 2D Table View

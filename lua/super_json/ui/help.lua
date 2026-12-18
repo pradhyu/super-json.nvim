@@ -241,6 +241,8 @@ local TOPICS = {
       "  <leader>jD   :SuperJson diff_clipboard   Semantic key-sorted diff vs clipboard",
       "  <leader>ji   :SuperJson inspect          Floating JSON Inspector HUD",
       "  <leader>jb   :SuperJson breadcrumb       Toggle live JSONPath winbar breadcrumb",
+      "  <leader>jr   :SuperJson rainbow          Toggle rainbow colors (Table View & JSON Editor)",
+      "  <leader>jz   :SuperJson zebra            Toggle alternating row backgrounds (Table & Editor)",
       "  <leader>j?   :SuperJson help [topic]     Open this Help & Examples reference",
       "               :SuperJsonReload            Hot-reload plugin Lua modules & commands",
     },

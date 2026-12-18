@@ -13,6 +13,7 @@ local jq_ui = require("super_json.ui.jq_playground")
 local md_ui = require("super_json.ui.md_preview")
 local inspector_ui = require("super_json.ui.inspector")
 local breadcrumb_ui = require("super_json.ui.breadcrumb")
+local editor_hl = require("super_json.ui.editor_hl")
 local table_ui = require("super_json.ui.table_view")
 local sql_ui = require("super_json.ui.sql_playground")
 local help_ui = require("super_json.ui.help")
@@ -210,6 +211,22 @@ function M.breadcrumb_toggle()
   return breadcrumb_ui.toggle()
 end
 
+function M.toggle_rainbow(bufnr)
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  if table_ui.get_active_state(bufnr) then
+    return table_ui.toggle_rainbow_columns(bufnr)
+  end
+  return editor_hl.toggle_rainbow(bufnr)
+end
+
+function M.toggle_zebra_rows(bufnr)
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  if table_ui.get_active_state(bufnr) then
+    return table_ui.toggle_zebra_rows(bufnr)
+  end
+  return editor_hl.toggle_zebra_rows(bufnr)
+end
+
 function M.help(topic)
   return help_ui.open(topic or "global")
 end
@@ -367,6 +384,8 @@ function M.hub()
     { label = "󰌑  Escape JSON String", fn = function() M.escape() end },
     { label = "󰌒  Unescape JSON String", fn = function() M.unescape() end },
     { label = "󰘦  Toggle JSONPath Breadcrumb", fn = function() M.breadcrumb_toggle() end },
+    { label = "🌈 Toggle Rainbow Colors (Table / JSON Editor)", fn = function() M.toggle_rainbow() end },
+    { label = "▤  Toggle Alternating Row Shading (Table / JSON Editor)", fn = function() M.toggle_zebra_rows() end },
     { label = "❓ Help & Examples Cheatsheet (?)", fn = function() M.help("global") end },
   }
 
@@ -425,6 +444,8 @@ local function register_keymaps()
     { p .. "E", function() M.unescape() end, "JSON: Unescape String" },
     { p .. "i", function() M.inspect() end, "JSON: Inspector HUD" },
     { p .. "b", function() M.breadcrumb_toggle() end, "JSON: Toggle JSONPath Breadcrumb" },
+    { p .. "r", function() M.toggle_rainbow() end, "JSON: Toggle Rainbow Colors (Table / Editor)" },
+    { p .. "z", function() M.toggle_zebra_rows() end, "JSON: Toggle Alternating Row Shading (Table / Editor)" },
     { p .. "?", function() M.help("global") end, "JSON: Help & Examples Cheatsheet" },
   }
   for _, m in ipairs(maps) do
@@ -435,6 +456,7 @@ end
 function M.setup(opts)
   config.setup(opts)
   breadcrumb_ui.attach()
+  editor_hl.attach()
   register_keymaps()
   M._initialized = true
   return M
@@ -450,5 +472,6 @@ M.jq_core = jq_core
 M.duckdb_engine = duckdb_engine
 M.duckdb_sources = duckdb_sources
 M.duckdb_views = duckdb_views
+M.editor_hl = editor_hl
 
 return M
