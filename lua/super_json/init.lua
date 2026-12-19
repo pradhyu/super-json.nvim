@@ -231,8 +231,26 @@ function M.help(topic)
   return help_ui.open(topic or "global")
 end
 
+local function try_datatables()
+  if config.options.analytics and config.options.analytics.prefer_datatables == false then
+    return nil
+  end
+  local ok, dt = pcall(require, "super_datatables")
+  if ok and type(dt) == "table" and type(dt.open) == "function" then
+    if not dt._initialized then
+      dt.setup()
+    end
+    return dt
+  end
+  return nil
+end
+
 ---Open current JSON/JSONL buffer (or optional file/root) in CSV-style DuckDB 2D Table View.
 function M.table(target)
+  local dt = try_datatables()
+  if dt then
+    return dt.open(target)
+  end
   if target and vim.trim(target) ~= "" then
     local t = vim.trim(target)
     if vim.fn.filereadable(vim.fn.expand(t)) == 1 or vim.fn.isdirectory(vim.fn.expand(t)) == 1 or t:find("[%*%?%[]") then
@@ -245,6 +263,10 @@ end
 
 ---Load an entire directory (recursive JSON/JSONL/.gz) or glob pattern into DuckDB Table View.
 function M.dir(target, pattern)
+  local dt = try_datatables()
+  if dt then
+    return dt.dir(target, pattern)
+  end
   if target and vim.trim(target) ~= "" then
     return table_ui.open_path_or_glob(vim.trim(target), pattern)
   end

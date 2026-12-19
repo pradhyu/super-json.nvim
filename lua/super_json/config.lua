@@ -45,6 +45,7 @@ M.defaults = {
     zebra_rows = true, -- alternating row background shading (toggle live with `gz` or `<leader>jz`)
     rainbow_columns = false, -- distinct rainbow color per column (toggle live with `gr` or `<leader>jr`)
     rainbow_palette = nil, -- optional custom list of hex colors e.g. { "#7aa2f7", "#9ece6a", ... }
+    prefer_datatables = true, -- delegate <leader>jT / <leader>jG to super-datatables.nvim when installed
     sql_debounce_ms = 180,
   },
 }
